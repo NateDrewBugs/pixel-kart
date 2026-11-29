@@ -154,7 +154,7 @@ body.editing #sys { display: none; }
   </div>
 </div>
 <script>
-var BUILD = 166;                                       // version number: online players must match
+var BUILD = 167;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -4472,7 +4472,10 @@ Race.prototype.update = function (dt, inputs) {
       var a = ks[i], b = ks[j];
       if (a.fall > 0 || b.fall > 0 || Math.abs(a.z - b.z) > 6) { continue; }
       dx = b.x - a.x; dy = b.y - a.y; d = Math.hypot(dx, dy);
-      if (d > 0 && d < 9) { this.bumpPair(a, b, dx, dy, d, false); }
+      if (d > 0 && d < 9) {
+        if ((a.netPuppet && b.ai) || (b.netPuppet && a.ai)) { continue; }   // online: the friend's phone bonks CPUs
+        this.bumpPair(a, b, dx, dy, d, false);
+      }
     }
   }
   // the train of triple tar trailing a kart: drive into a blob and you spin
@@ -4737,6 +4740,20 @@ Race.prototype.update = function (dt, inputs) {
         sh.x = tt[0] + nx2 * 6.5; sh.y = tt[1] + ny2 * 6.5;
         if (++sh.bounces > 3) { gone = true; }
         break;
+      }
+    }
+    for (j = 0; j < ks.length && !gone; j++) {        // something held out behind a kart is in the way first
+      k = ks[j];
+      if (!k.held || !DRAGGABLE[k.held] || k.fall > 0 || k.z > 6 || (k === sh.owner && sh.age < 0.4)) { continue; }
+      var hq = heldPoint(k);
+      if ((hq[0] - sh.x) * (hq[0] - sh.x) + (hq[1] - sh.y) * (hq[1] - sh.y) < 36) {
+        if (k.held === "BOMB") { k.held = null; this.explode(hq[0], hq[1], 24, "orange", k); }
+        else {
+          this.knockItem(k.held, hq[0], hq[1], k.heading + Math.PI + rand(-0.6, 0.6)); k.held = null;
+          this.sparks(sh.x, sh.y, sh.type === "seek" ? "seek" : "red");
+          this.sound("thud", sh.x, sh.y, { rate: 1.3 });
+        }
+        gone = true;
       }
     }
     for (j = 0; j < ks.length && !gone; j++) {
@@ -7067,7 +7084,7 @@ Game.prototype.goBack = function () {
   }
   if (Net.role === "host" && this.state === "cc") { this.go("lobby"); Net.hostLobby(this); return; }
   if (this.state === "lobby") { this.lobSel = this.lobbyItems().length - 1; return; }   // points at leave (confirm to go)
-  if (this.state === "gift") { this.go("lobby"); return; }
+  if (this.state === "gift" || this.state === "invite") { this.go("lobby"); return; }
   if (this.state === "join") { this.go("online"); this.cursor = 1; return; }
   if (this.state === "online") { this.go("title"); this.cursor = MODES.length; Net.err = ""; return; }
   var b = BACK_OF[this.state];
@@ -7473,6 +7490,9 @@ Game.prototype.update = function (dt, inp) {
   this.buyMsgT = Math.max(0, (this.buyMsgT || 0) - dt);
   this.ghostMsgT = Math.max(0, (this.ghostMsgT || 0) - dt);
   if (Net.noteT > 0) { Net.noteT -= dt; }
+  this.presT = (this.presT || 0) - dt;
+  if (this.presT <= 0) { this.presT = 5; if (!Pres.peer && !Pres.tried) { presStart(); } }   // friends can see I'm on
+  if (this.inviteStep(m)) { return; }                   // a friend's invite box is up
   if (this.profStep(dt, inp)) { return; }
   if (st === "after") {
     this.raceStep(dt, [new Controls(), new Controls()]);   // they keep driving behind
@@ -7558,6 +7578,8 @@ Game.prototype.update = function (dt, inp) {
     this.netKeys(m);
   } else if (st === "gift") {
     this.giftKeys(m);
+  } else if (st === "invite") {
+    this.inviteKeys(m, dt);
   } else if (st === "binds") {
     this.bindKeys(m, dt);
   } else if (st === "race") {
@@ -7666,10 +7688,10 @@ Game.prototype.renderInner = function () {
                 cups: this.drawCups, tracks: this.drawTracks,
                 arenas: this.drawArenas, profile: this.drawProfile, name: this.drawName, shop: this.drawShop,
                 ach: this.drawAch, items: this.drawItems, kartstats: this.drawKartStats,
-                themes: this.drawThemes, friends: this.drawFriends, friend: this.drawFriend, gift: this.drawGift, binds: this.drawBinds };
+                themes: this.drawThemes, friends: this.drawFriends, friend: this.drawFriend, gift: this.drawGift, binds: this.drawBinds, invite: this.drawInviteList };
   if (st === "demo") { this.drawDemo(); return; }
   if (st === "podium") { this.drawPodium(); return; }
-  if (menus[st]) { menus[st].call(this); return; }
+  if (menus[st]) { menus[st].call(this); this.drawInvite(); return; }
   var rc = this.race, views = viewsFor(rc.humans.length), i;
   for (i = 0; i < rc.humans.length; i++) {
     var v = rc.views[rc.humans[i].player], vp = views[i], f = Math.round(vp.focal * (v.fov || 1));
@@ -7753,7 +7775,7 @@ Game.prototype.modeName = function () {
 // ---- menu backgrounds: a fly-through of a random track (or the cup / track
 // you're pointing at). Only one track fits in memory, so the next one is
 // built a little each frame behind a still of the last one, then faded in.
-var BG_MENUS = { binds: 1, gift: 1, profile: 1, name: 1, shop: 1, ach: 1, items: 1, kartstats: 1, online: 1, join: 1, lobby: 1, title: 1, players: 1, cc: 1, racers: 1, karts: 1, stats: 1, cups: 1, tracks: 1, arenas: 1 };
+var BG_MENUS = { invite: 1, binds: 1, gift: 1, profile: 1, name: 1, shop: 1, ach: 1, items: 1, kartstats: 1, online: 1, join: 1, lobby: 1, title: 1, players: 1, cc: 1, racers: 1, karts: 1, stats: 1, cups: 1, tracks: 1, arenas: 1 };
 Game.prototype.bgWant = function () {
   var st = this.state;
   if (st === "cups") { return CUPS[this.cursor].tracks; }
@@ -11820,6 +11842,16 @@ Net.hostGot = function (game, cl, m) {
     if ((m.q | 0) < (cl.seq || 0)) { return; }      // an old one arriving late
     cl.ctrl = c; cl.seq = m.q | 0;
     if (Array.isArray(m.k) && m.k.length >= 13 && m.k.slice(0, 10).every(function (v) { return isFinite(+v); })) { cl.st = m.k; cl.stT = performance.now(); }
+  } else if (m.t === "bmp") {                      // a friend bonked a CPU (their phone saw it): shove it here
+    var rcm = game.race, km = rcm && rcm.karts[m.i | 0], pk0 = rcm && rcm.all[cl.idx];
+    if (km && km.ai && pk0 && rcm.netHost && Math.hypot(km.x - pk0.x, km.y - pk0.y) < 40) {
+      var cl3 = function (v, a) { v = +v || 0; return Math.max(-a, Math.min(a, v)); };
+      km.x += cl3(m.px, 9); km.y += cl3(m.py, 9);
+      km.knx += cl3(m.kx, 200); km.kny += cl3(m.ky, 200);
+      km.v *= Math.max(0.2, Math.min(1, +m.vm || 1));
+      if (m.hit) { km.hit(1.0); }
+      km.netBmpT = rcm.t;
+    }
   } else if (m.t === "box" || m.t === "coin") {     // a friend drove through one (their phone saw it)
     var rcb = game.race, kb = rcb && rcb.all[cl.idx];
     if (kb && rcb.netHost && rcb.state === "race" && !kb.finished) {
@@ -12025,7 +12057,11 @@ Race.prototype.netApply = function (s) {
   if (s.ts) { Net.lastTs = s.ts; }
   Net.lastSnapAt = performance.now();
   if (s.pg && s.pg[Net.me] !== undefined) { Net.ping = s.pg[Net.me]; }
-  NET_RACE.forEach(function (f) { if (s[f] !== undefined) { self[f] = s[f]; } });
+  NET_RACE.forEach(function (f) {
+    if (s[f] === undefined) { return; }
+    if ((f === "introT" || f === "count") && typeof self[f] === "number" && Math.abs(self[f] - s[f]) < 0.25) { return; }   // ticking along here already
+    self[f] = s[f];
+  });
   this.netT = s.rt; this.netFrozen = !!s.hp;
   var me = this.humans[0];
   for (var i in s.K) {
@@ -12038,7 +12074,11 @@ Race.prototype.netApply = function (s) {
       if (d.boost > (me.boost || 0) + 0.25) { me.boost = d.boost; if (d.boostKind) { me.boostKind = d.boostKind; } me.sndBoost = d.boostKind || me.boostKind || "item"; }   // a turbo item
       continue;
     }
+    if (k.netShove && this.t - k.netShove.t < 0.4) {   // I just shoved it: the host's picture is from before that
+      if (d.x !== undefined) { d.x += k.netShove.x; } if (d.y !== undefined) { d.y += k.netShove.y; }
+    }
     for (var f in d) {
+      if (f === "honkCool") { continue; }            // horns: this phone decides
       if (f === "x") { k.nx = d.x; } else if (f === "y") { k.ny = d.y; } else if (f === "heading") { k.nh = d.heading; }
       else { k[f] = d[f]; }
     }
@@ -12085,7 +12125,17 @@ Race.prototype.netBumpKarts = function (me) {
     var o = this.karts[i];
     if (o === me || o.fall > 0 || Math.abs((o.z || 0) - (me.z || 0)) > 6) { continue; }
     var dx = o.x - me.x, dy = o.y - me.y, d = Math.hypot(dx, dy);
-    if (d > 0 && d < 9) { this.bumpPair(me, o, dx, dy, d, true); }   // same bonk + honk as the host's
+    if (!(d > 0 && d < 9)) { continue; }
+    var b0 = [o.x, o.y, o.knx || 0, o.kny || 0, o.v, o.spin || 0];
+    o.knx = o.knx || 0; o.kny = o.kny || 0;
+    this.bumpPair(me, o, dx, dy, d, !o.ai);         // same bonk + honk as the host's
+    if (o.ai) {                                      // a CPU: shove it here now, and tell the host to shove it there
+      var px = o.x - b0[0], py = o.y - b0[1];
+      if (o.nx !== undefined) { o.nx += px; o.ny += py; }
+      o.netShove = { x: px, y: py, t: this.t };
+      Net.send(Net.conn, { t: "bmp", i: i, px: netRound(px), py: netRound(py), kx: netRound(o.knx - b0[2]), ky: netRound(o.kny - b0[3]),
+                           vm: b0[4] ? netRound(o.v / b0[4]) : 1, hit: (o.spin || 0) > b0[5] ? 1 : 0 });
+    }
   }
 };
 Race.prototype.netStep = function (dt, myCtrl) {
@@ -12098,11 +12148,11 @@ Race.prototype.netStep = function (dt, myCtrl) {
       var c = new Controls();
       if (myCtrl) { for (var key in myCtrl) { c[key] = myCtrl[key]; } }
       c.itemDown = false;
-      me.update(dt, c, this);
       var nb0 = this.blasts.length;
+      me.update(dt, c, this);
       this.treeBump(me);                            // trees, rocks, crates: solid here too
-      for (var bl = nb0; bl < this.blasts.length; bl++) { this.blasts[bl].mine = true; }
       this.netBumpKarts(me);                        // and the other karts
+      for (var bl = nb0; bl < this.blasts.length; bl++) { this.blasts[bl].mine = true; }   // walls, trees: my stars
       if (me.lost > 1.6) { me.lost = 0; me.respawn(this.track); }   // way off: back on the road
       // boxes and coins I drive through: tell the host straight away
       if (me.fall <= 0) {
@@ -12132,6 +12182,37 @@ Race.prototype.netStep = function (dt, myCtrl) {
   this.t += dt;
   if (this.state === "race" || this.state === "finish") { this.time += dt; }
   if (this.state === "countdown") { this.count -= dt; }
+  if (this.state === "intro" && !this.netFrozen) { this.introT = (this.introT || 0) + dt; }
+  var grav = this.track.theme.grav || GRAV;
+  if (!this.netFrozen) {
+    this.karts.forEach(function (k) {                 // between the host's pictures: hops, spins, tricks keep moving
+      if (k.predict) { return; }
+      if (k.honkCool > 0) { k.honkCool = Math.max(0, k.honkCool - dt); }
+      if ((k.z > 0 || k.vz > 0) && !(k.jet > 0)) { k.vz -= grav * dt; k.z = Math.max(0, k.z + k.vz * dt); if (k.z <= 0) { k.vz = 0; } }
+      if (k.spin > 0) { k.spin = Math.max(0, k.spin - dt); }
+      if (k.trickT > 0) { k.trickT = Math.max(0, k.trickT - dt); }
+      if (k.hitT > 0) { k.hitT = Math.max(0, k.hitT - dt); }
+    });
+    this.oils.forEach(function (o) { o.age = (o.age || 0) + dt; });          // thrown tar / fake boxes: still flying
+    this.bombs.forEach(function (bm) {
+      bm.age = (bm.age || 0) + dt;
+      if (bm.z > 0 || bm.vz > 0) { bm.vz -= grav * dt; bm.z += bm.vz * dt; if (bm.z <= 0) { bm.z = 0; bm.vz = 0; } }
+      bm.x += (bm.vx || 0) * dt; bm.y += (bm.vy || 0) * dt;
+      var bf = Math.max(0, 1 - (bm.z > 0 ? 0.5 : 5) * dt); bm.vx *= bf; bm.vy *= bf;
+    });
+    this.loose.forEach(function (lc) {
+      if (lc.z > 0 || lc.vz > 0) {
+        lc.x += lc.vx * dt; lc.y += lc.vy * dt; lc.vz -= 260 * dt; lc.z += lc.vz * dt;
+        if (lc.z <= 0) { lc.z = 0; lc.vz = Math.abs(lc.vz) > 40 ? -lc.vz * 0.35 : 0; lc.vx *= 0.5; lc.vy *= 0.5; }
+      }
+    });
+    this.debris.forEach(function (dd) {
+      dd.age = (dd.age || 0) + dt; dd.vz -= 300 * dt; dd.z += dd.vz * dt;
+      if (dd.z < 0) { dd.z = 0; dd.vz = Math.abs(dd.vz) > 30 ? -dd.vz * 0.4 : 0; }
+      dd.x += dd.vx * dt; dd.y += dd.vy * dt; dd.vx *= 1 - dt * 1.5; dd.vy *= 1 - dt * 1.5;
+    });
+    this.splashes.forEach(function (sp) { sp.age = (sp.age || 0) + dt; });
+  }
   this.karts.forEach(function (k) {
     if (k.nx === undefined || self.netFrozen || k.predict) { return; }
     var c = Math.cos(k.nh), s = Math.sin(k.nh);
@@ -12371,7 +12452,7 @@ Game.prototype.joinKey = function (ch) {
 };
 // the room: everyone's racer, then a little menu (racer / start / leave)
 Game.prototype.lobbyItems = function () {
-  return Net.role === "host" ? ["RACER + KART", "START", "ADD FRIENDS", "GIFT", "CLOSE ROOM"] : ["RACER + KART", "ADD FRIENDS", "GIFT", "LEAVE ROOM"];
+  return Net.role === "host" ? ["RACER + KART", "START", "INVITE FRIENDS", "ADD FRIENDS", "GIFT", "CLOSE ROOM"] : ["RACER + KART", "INVITE FRIENDS", "ADD FRIENDS", "GIFT", "LEAVE ROOM"];
 };
 Game.prototype.drawLobby = function () {
   var self = this, host = Net.role === "host", items = this.lobbyItems();
@@ -12415,7 +12496,7 @@ Game.prototype.drawLobby = function () {
     var kn = (KARTS.filter(function (k) { return k.id === self.kartSel[0]; })[0] || KARTS[1]).name;
     var label = it === "RACER + KART" ? "CHANGE RACER + KART" :
                 it === "START" ? (Net.clients.length ? "START" : "START ALONE") : it;
-    var col = it === "START" ? [140, 255, 150] : it === "RACER + KART" ? [255, 230, 90] : it === "ADD FRIENDS" || it === "GIFT" ? [140, 220, 255] : [255, 160, 160];
+    var col = it === "START" ? [140, 255, 150] : it === "RACER + KART" ? [255, 230, 90] : it === "ADD FRIENDS" || it === "GIFT" || it === "INVITE FRIENDS" ? [140, 220, 255] : [255, 160, 160];
     drawText(label, W / 2, y, on ? col : [190, 190, 220], 1, "c");
     self.addHot(x, y - 1, w, 8, function () { self.lobSel = n; self.lobbyDo(it); }, function () { self.lobSel = n; });
   });
@@ -12426,7 +12507,8 @@ Game.prototype.drawLobby = function () {
 Game.prototype.lobbyDo = function (it) {
   if (it === "RACER + KART") { this.netPickOpen(); return; }
   if (it === "START") { if (Net.code) { this.lobbyStart(); } }
-  else if (it === "ADD FRIENDS") { netAddFriends(); }
+  else if (it === "ADD FRIENDS") { netAddFriends(); presStart(); }
+  else if (it === "INVITE FRIENDS") { this.inviteOpen(); }
   else if (it === "GIFT") { this.giftOpen(); }
   else if (it === "CLOSE ROOM" || it === "LEAVE ROOM") { Net.leave(this); this.go("online"); this.cursor = 0; }
 };
@@ -12666,6 +12748,157 @@ Game.prototype.giftKeys = function (m) {
   else if (m.left || m.right) { g.sel = g.sel === 3 ? 4 : 3; }
   if (m.back) { this.go("lobby"); }
   else if (m.confirm) { if (g.sel === 3) { this.giftSend(); } else if (g.sel === 4) { this.go("lobby"); } else { g.sel = 3; } }
+};
+
+// ---- friends online: invite them to your room
+// While the game is open, anyone with friends listens on an address made from
+// their player id. A friend in a room can knock on it: if it answers they're
+// online, and they can be sent the room code. Only friends' invites are shown.
+var Pres = { peer: null, on: false, tried: false, inv: null, queue: [], st: {}, conns: {}, retryT: 0 };
+function presId(pid) { return NET_PREFIX + "u-" + pid; }
+function presStart() {
+  if (Pres.peer || Pres.tried || !friendList().length) { return; }
+  Pres.tried = true;
+  netLoadLib(function (ok) {
+    if (!ok) { Pres.tried = false; return; }
+    var p;
+    try { p = netPeer(presId(myPid())); } catch (e) { Pres.tried = false; return; }
+    Pres.peer = p;
+    p.on("open", function () { Pres.on = true; });
+    p.on("disconnected", function () { Pres.on = false; try { p.reconnect(); } catch (e) { } });
+    p.on("error", function (e) {
+      if (e && e.type === "unavailable-id") {            // the game's open somewhere else already
+        try { p.destroy(); } catch (e2) { } Pres.peer = null; Pres.on = false;
+      }
+    });
+    p.on("connection", function (conn) {
+      conn.on("data", function (m) { presGot(conn, m); });
+    });
+  });
+}
+function presGot(conn, m) {
+  if (!m || !m.t) { return; }
+  if (m.t === "hi") {                                     // a friend checking if I'm here
+    var busy = !!(Net.role || (game && game.race && game.state === "race"));
+    try { conn.send({ t: "here", busy: busy }); } catch (e) { }
+  } else if (m.t === "inv") {
+    if (!isFriend(m.pid) || typeof m.code !== "string") { return; }
+    var code = m.code.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+    if (code.length !== 4) { return; }
+    var nm = String(m.name || "A FRIEND").toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 10);
+    Pres.queue = Pres.queue.filter(function (q) { return q.code !== code; });
+    Pres.queue.push({ code: code, name: nm, t: performance.now() });
+    try { conn.send({ t: "got" }); } catch (e) { }
+    Sfx.play("achieve", { vol: 0.7 });
+  }
+}
+// from the room: knock on every friend's door
+function presCheckAll() {
+  presStart();
+  friendList().forEach(function (f) { presCheck(f.pid); });
+}
+function presCheck(pid) {
+  if (!Pres.peer || !Pres.on) { Pres.st[pid] = "wait"; return; }
+  var old = Pres.conns[pid];
+  if (old && old.open) { try { old.send({ t: "hi" }); } catch (e) { } return; }
+  Pres.st[pid] = "check";
+  var c;
+  try { c = Pres.peer.connect(presId(pid), { reliable: true, serialization: "json" }); } catch (e) { Pres.st[pid] = "off"; return; }
+  Pres.conns[pid] = c;
+  c.on("open", function () { try { c.send({ t: "hi" }); } catch (e) { } });
+  c.on("data", function (m) {
+    if (m && m.t === "here") { Pres.st[pid] = m.busy ? "busy" : "on"; }
+    if (m && m.t === "got") { Pres.st[pid] = "sent"; }
+  });
+  c.on("close", function () { if (Pres.conns[pid] === c) { delete Pres.conns[pid]; if (Pres.st[pid] !== "sent") { Pres.st[pid] = "off"; } } });
+  setTimeout(function () { if (Pres.st[pid] === "check") { Pres.st[pid] = "off"; } }, 7000);
+}
+function presInvite(pid) {
+  var c = Pres.conns[pid];
+  if (!c || !c.open || !Net.code) { return false; }
+  try { c.send({ t: "inv", code: Net.code, name: profName(), pid: myPid() }); } catch (e) { return false; }
+  Pres.st[pid] = "sending";
+  return true;
+}
+
+// ---- the invite screen (from the room menu)
+Game.prototype.inviteOpen = function () {
+  if (!friendList().length) { netNote("NO FRIENDS YET - ADD SOME IN A ROOM"); return; }
+  presCheckAll(); this.invSel = 0; this.invT = 0; this.go("invite");
+};
+Game.prototype.inviteRows = function () {
+  var inRoom = {};
+  (Net.cards || []).forEach(function (c) { if (c) { inRoom[c.pid] = 1; } });
+  return friendList().filter(function (f) { return !inRoom[f.pid]; }).slice(0, 8);
+};
+Game.prototype.drawInviteList = function () {
+  var self = this, rows = this.inviteRows();
+  this.menuBg("INVITE FRIENDS", [140, 220, 255]);
+  drawText("ROOM CODE", W / 2 - 22, 25, [200, 200, 235], 1, "c");
+  drawCode(Net.code || "....", W / 2 + 26, 23, [255, 230, 90], 1, "c");
+  darkenRect(24, 34, 192, 96, 0.55);
+  var LBL = { on: ["ONLINE - INVITE", [120, 255, 140]], busy: ["ONLINE (BUSY)", [255, 220, 120]], off: ["OFFLINE", [130, 130, 160]],
+              check: ["CHECKING...", [200, 200, 235]], wait: ["CHECKING...", [200, 200, 235]],
+              sending: ["SENDING...", [200, 200, 235]], sent: ["INVITE SENT!", [140, 220, 255]] };
+  if (!rows.length) { drawText("ALL YOUR FRIENDS ARE IN THE ROOM", W / 2, 70, [200, 200, 235], 1, "c"); }
+  this.invSel = Math.min(this.invSel || 0, Math.max(0, rows.length - 1));
+  rows.forEach(function (f, n) {
+    var y = 38 + n * 11, on = n === self.invSel, st = Pres.st[f.pid] || "check", lb = LBL[st] || LBL.check;
+    if (on) { fillRect(26, y - 2, 188, 10, pk([60, 54, 120])); }
+    var cd = f.card || {};
+    blit(avatarSprite(cd.avatar || "helmet"), 33, y + 8, 1, false, 0);
+    drawText(f.name || "FRIEND", 42, y, on ? [255, 255, 255] : [210, 210, 235], 1);
+    drawText(lb[0], 210, y, lb[1], 1, "r");
+    self.addHot(26, y - 2, 188, 10, function () { self.invSel = n; self.invitePick(f); }, function () { self.invSel = n; });
+  });
+  this.button(90, 136, 60, "BACK", [160, 110, 110], function () { self.go("lobby"); });
+};
+Game.prototype.invitePick = function (f) {
+  var st = Pres.st[f.pid];
+  if (st === "on" || st === "busy" || st === "sent") { presInvite(f.pid); }
+  else if (st === "off") { presCheck(f.pid); }          // try them again
+};
+Game.prototype.inviteKeys = function (m, dt) {
+  var rows = this.inviteRows();
+  this.invT = (this.invT || 0) + dt;
+  if (this.invT > 6) { this.invT = 0; rows.forEach(function (f) { if (Pres.st[f.pid] === "off" || Pres.st[f.pid] === "wait") { presCheck(f.pid); } }); }
+  if (m.up && rows.length) { this.invSel = (this.invSel + rows.length - 1) % rows.length; }
+  if (m.down && rows.length) { this.invSel = (this.invSel + 1) % rows.length; }
+  if (m.back) { this.go("lobby"); }
+  else if (m.confirm && rows[this.invSel]) { this.invitePick(rows[this.invSel]); }
+};
+
+// ---- getting one: a box over whatever menu you're on
+Game.prototype.invitePopup = function () {
+  var q = Pres.queue;
+  while (q.length && performance.now() - q[0].t > 60000) { q.shift(); }   // a minute old: let it go
+  return q.length && !Net.role && this.state !== "race" && this.state !== "loading" && this.state !== "demo" ? q[0] : null;
+};
+Game.prototype.drawInvite = function () {
+  var self = this, iv = this.invitePopup();
+  if (!iv) { return; }
+  this.hot = [];                                         // only the box's buttons work while it's up
+  darkenRect(0, 0, W, H, 0.55);
+  fillRect(28, 46, 184, 70, pk([140, 220, 255]));
+  fillRect(29, 47, 182, 68, pk([24, 20, 56]));
+  drawText(iv.name, W / 2, 54, [255, 230, 90], 2, "c");
+  drawText("INVITES YOU TO RACE!", W / 2, 70, [255, 255, 255], 1, "c");
+  drawText("ROOM", W / 2 - 20, 80, [200, 200, 235], 1, "c"); drawCode(iv.code, W / 2 + 16, 78, [255, 230, 90], 1, "c");
+  this.invPick = this.invPick === 1 ? 1 : 0;
+  this.button(46, 96, 64, "JOIN", this.invPick === 0 ? [90, 240, 110] : [70, 150, 90], function () { self.inviteAnswer(true); });
+  this.button(130, 96, 64, "NO THANKS", this.invPick === 1 ? [255, 140, 140] : [160, 110, 110], function () { self.inviteAnswer(false); });
+};
+Game.prototype.inviteAnswer = function (yes) {
+  var iv = Pres.queue.shift();
+  this.invPick = 0;
+  if (yes && iv) { this.joinCode = iv.code; Net.join(this, iv.code); }
+};
+Game.prototype.inviteStep = function (m) {               // true = the box took the controls this frame
+  if (!this.invitePopup()) { return false; }
+  if (m.left || m.right) { this.invPick = this.invPick ? 0 : 1; }
+  if (m.back) { this.inviteAnswer(false); }
+  else if (m.confirm) { this.inviteAnswer(this.invPick === 0); }
+  return true;
 };
 </script>
 </body>
