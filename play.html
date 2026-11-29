@@ -154,7 +154,7 @@ body.editing #sys { display: none; }
   </div>
 </div>
 <script>
-var BUILD = 164;                                       // version number: online players must match
+var BUILD = 166;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -889,6 +889,40 @@ function drawText(s, x, y, col, scale, align) {
   if (align === "c") { x -= w >> 1; } else if (align === "r") { x -= w; }
   plotText(s, x, y, scale, OUTLINE, 1);
   plotText(s, x, y, scale, pk(col), 0);
+  return w;
+}
+// ------------------------------------------- 5x7 font for codes (clear letters)
+var F57 = {
+  A: ".###.|#...#|#...#|#####|#...#|#...#|#...#", B: "####.|#...#|#...#|####.|#...#|#...#|####.",
+  C: ".####|#....|#....|#....|#....|#....|.####", D: "####.|#...#|#...#|#...#|#...#|#...#|####.",
+  E: "#####|#....|#....|####.|#....|#....|#####", F: "#####|#....|#....|####.|#....|#....|#....",
+  G: ".####|#....|#....|#..##|#...#|#...#|.####", H: "#...#|#...#|#...#|#####|#...#|#...#|#...#",
+  I: "#####|..#..|..#..|..#..|..#..|..#..|#####", J: "....#|....#|....#|....#|#...#|#...#|.###.",
+  K: "#...#|#..#.|#.#..|##...|#.#..|#..#.|#...#", L: "#....|#....|#....|#....|#....|#....|#####",
+  M: "#...#|##.##|#.#.#|#.#.#|#...#|#...#|#...#", N: "#...#|##..#|#.#.#|#..##|#...#|#...#|#...#",
+  O: ".###.|#...#|#...#|#...#|#...#|#...#|.###.", P: "####.|#...#|#...#|####.|#....|#....|#....",
+  Q: ".###.|#...#|#...#|#...#|#.#.#|#..#.|.##.#", R: "####.|#...#|#...#|####.|#.#..|#..#.|#...#",
+  S: ".####|#....|#....|.###.|....#|....#|####.", T: "#####|..#..|..#..|..#..|..#..|..#..|..#..",
+  U: "#...#|#...#|#...#|#...#|#...#|#...#|.###.", V: "#...#|#...#|#...#|#...#|.#.#.|.#.#.|..#..",
+  W: "#...#|#...#|#...#|#.#.#|#.#.#|##.##|#...#", X: "#...#|.#.#.|..#..|..#..|..#..|.#.#.|#...#",
+  Y: "#...#|#...#|.#.#.|..#..|..#..|..#..|..#..", Z: "#####|....#|...#.|..#..|.#...|#....|#####",
+  ".": ".....|.....|.....|.....|.....|.....|..#..", " ": ".....|.....|.....|.....|.....|.....|....."
+};
+var FONT57 = {};
+(function () { for (var ch in F57) { FONT57[ch] = F57[ch].replace(/\|/g, "").split("").map(function (c) { return c === "#"; }); } })();
+// big clear letters (room codes, the code keyboard): 5 wide, 7 tall
+function drawCode(s, x, y, col, scale, align) {
+  s = String(s).toUpperCase(); scale = scale || 1;
+  var w = (s.length * 6 - 1) * scale;
+  if (align === "c") { x -= w >> 1; } else if (align === "r") { x -= w; }
+  [[OUTLINE, 1], [pk(col), 0]].forEach(function (pass) {
+    for (var i = 0; i < s.length; i++) {
+      var g = FONT57[s.charAt(i)]; if (!g) { continue; }
+      for (var gy = 0; gy < 7; gy++) { for (var gx = 0; gx < 5; gx++) {
+        if (g[gy * 5 + gx]) { fillRect(x + (i * 6 + gx) * scale - pass[1], y + gy * scale - pass[1], scale + 2 * pass[1], scale + 2 * pass[1], pass[0]); }
+      } }
+    }
+  });
   return w;
 }
 
@@ -4297,6 +4331,63 @@ Race.prototype.shielded = function (k, x, y, fake) {
   }
   return false;
 };
+// two karts touching: push apart, bonk, honk (the same here and online)
+Race.prototype.bumpPair = function (a, b, dx, dy, d, aOnly) {
+    var push = (9 - d) / 2, nx = dx / d, ny = dy / d;
+    if (aOnly) { a.x -= nx * push * 2; a.y -= ny * push * 2; }   // online: the other kart's spot is the host's
+    else { a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push; }
+    var va = (Math.cos(a.heading) * nx + Math.sin(a.heading) * ny) * a.v +
+             a.knx * nx + a.kny * ny;
+    var vb = (Math.cos(b.heading) * nx + Math.sin(b.heading) * ny) * b.v +
+             b.knx * nx + b.kny * ny;
+    var closing = va - vb;
+    // only a real bump when they're moving into each other - karts that
+    // are just touching side by side don't get re-bounced every frame
+    // (that constant re-bouncing made karts shudder against each other)
+    var imp = closing > 4 ? 14 + closing * 0.75 : 0;
+    // bump power: weight x speed, and a boost makes even a light kart hit hard
+    var Pa = bumpPower(a), Pb = bumpPower(b), shA = Pb / (Pa + Pb), shB = Pa / (Pa + Pb);
+    var aT = a.surge > 0 || a.jet > 0, bT = b.surge > 0 || b.jet > 0;
+    if (aT && !bT) {
+      if (b.hit(1.0)) { b.knx += nx * 140; b.kny += ny * 140; }
+    } else if (bT && !aT) {
+      if (a.hit(1.0)) { a.knx -= nx * 140; a.kny -= ny * 140; }
+    } else if (imp > 0 && (rearEnds(a, b, nx, ny) || rearEnds(b, a, -nx, -ny))) {
+      // rear bonk: the kart in front gets shoved off to the side, the one
+      // behind loses speed - who wins depends on bump power
+      var ra = rearEnds(a, b, nx, ny), hit = ra ? a : b, fr = ra ? b : a;
+      var Ph = ra ? Pa : Pb, Pf = ra ? Pb : Pa, shF = Ph / (Ph + Pf), shH = Pf / (Ph + Pf);
+      var hx = Math.cos(hit.heading), hy = Math.sin(hit.heading);
+      var side = hx * (fr.y - hit.y) - hy * (fr.x - hit.x);        // which side of your nose they're on
+      side = Math.abs(side) < 0.4 ? (Math.random() < 0.5 ? -1 : 1) : (side > 0 ? 1 : -1);
+      var fx = Math.cos(fr.heading), fy = Math.sin(fr.heading);
+      var shove = Math.min(160, imp * 4.8 * shF * shF);           // squared: the stronger kart really wins
+      if (hit.player < 0 && fr.player < 0) { shove *= 0.35; }       // CPU vs CPU: gentler (they bunch up a lot)
+      fr.knx += -fy * side * shove + fx * imp * 0.5 * shF;
+      fr.kny += fx * side * shove + fy * imp * 0.5 * shF;
+      if (fr.drift && shF > 0.55) { fr.drift = 0; fr.charge = 0; }   // knocked out of a drift
+      hit.v *= 1 - 0.64 * shH * shH;                               // like hitting a wall when they're heavy
+      hit.knx -= nx * (ra ? 1 : -1) * imp * 0.7 * shH;
+      hit.kny -= ny * (ra ? 1 : -1) * imp * 0.7 * shH;
+    } else {
+      a.knx -= nx * imp * 2 * shA; a.kny -= ny * imp * 2 * shA;
+      b.knx += nx * imp * 2 * shB; b.kny += ny * imp * 2 * shB;
+      if (imp > 0) {
+        a.v *= 1 - 0.08 * shA;
+        b.v *= 1 - 0.08 * shB;
+      }
+    }
+    if (imp > 0 && !aT && !bT) {
+      {
+        // HONK! the one that did the bumping toots its horn
+        var hk = va > -vb ? a : b;
+        if (!(hk.honkCool > 0)) {
+          hk.honkCool = 0.7;
+          Sfx.honk(1 / Math.sqrt(hk.weight), this.near(hk.x, hk.y));
+        }
+      }
+    }
+};
 Race.prototype.treeBump = function (k) {
   var tr = this.track, j, dx, dy, d;
     if (k.z > 4 || k.fall > 0) { return; }
@@ -4381,62 +4472,7 @@ Race.prototype.update = function (dt, inputs) {
       var a = ks[i], b = ks[j];
       if (a.fall > 0 || b.fall > 0 || Math.abs(a.z - b.z) > 6) { continue; }
       dx = b.x - a.x; dy = b.y - a.y; d = Math.hypot(dx, dy);
-      if (d > 0 && d < 9) {
-        var push = (9 - d) / 2, nx = dx / d, ny = dy / d;
-        a.x -= nx * push; a.y -= ny * push;
-        b.x += nx * push; b.y += ny * push;
-        var va = (Math.cos(a.heading) * nx + Math.sin(a.heading) * ny) * a.v +
-                 a.knx * nx + a.kny * ny;
-        var vb = (Math.cos(b.heading) * nx + Math.sin(b.heading) * ny) * b.v +
-                 b.knx * nx + b.kny * ny;
-        var closing = va - vb;
-        // only a real bump when they're moving into each other - karts that
-        // are just touching side by side don't get re-bounced every frame
-        // (that constant re-bouncing made karts shudder against each other)
-        var imp = closing > 4 ? 14 + closing * 0.75 : 0;
-        // bump power: weight x speed, and a boost makes even a light kart hit hard
-        var Pa = bumpPower(a), Pb = bumpPower(b), shA = Pb / (Pa + Pb), shB = Pa / (Pa + Pb);
-        var aT = a.surge > 0 || a.jet > 0, bT = b.surge > 0 || b.jet > 0;
-        if (aT && !bT) {
-          if (b.hit(1.0)) { b.knx += nx * 140; b.kny += ny * 140; }
-        } else if (bT && !aT) {
-          if (a.hit(1.0)) { a.knx -= nx * 140; a.kny -= ny * 140; }
-        } else if (imp > 0 && (rearEnds(a, b, nx, ny) || rearEnds(b, a, -nx, -ny))) {
-          // rear bonk: the kart in front gets shoved off to the side, the one
-          // behind loses speed - who wins depends on bump power
-          var ra = rearEnds(a, b, nx, ny), hit = ra ? a : b, fr = ra ? b : a;
-          var Ph = ra ? Pa : Pb, Pf = ra ? Pb : Pa, shF = Ph / (Ph + Pf), shH = Pf / (Ph + Pf);
-          var hx = Math.cos(hit.heading), hy = Math.sin(hit.heading);
-          var side = hx * (fr.y - hit.y) - hy * (fr.x - hit.x);        // which side of your nose they're on
-          side = Math.abs(side) < 0.4 ? (Math.random() < 0.5 ? -1 : 1) : (side > 0 ? 1 : -1);
-          var fx = Math.cos(fr.heading), fy = Math.sin(fr.heading);
-          var shove = Math.min(160, imp * 4.8 * shF * shF);           // squared: the stronger kart really wins
-          if (hit.player < 0 && fr.player < 0) { shove *= 0.35; }       // CPU vs CPU: gentler (they bunch up a lot)
-          fr.knx += -fy * side * shove + fx * imp * 0.5 * shF;
-          fr.kny += fx * side * shove + fy * imp * 0.5 * shF;
-          if (fr.drift && shF > 0.55) { fr.drift = 0; fr.charge = 0; }   // knocked out of a drift
-          hit.v *= 1 - 0.64 * shH * shH;                               // like hitting a wall when they're heavy
-          hit.knx -= nx * (ra ? 1 : -1) * imp * 0.7 * shH;
-          hit.kny -= ny * (ra ? 1 : -1) * imp * 0.7 * shH;
-        } else {
-          a.knx -= nx * imp * 2 * shA; a.kny -= ny * imp * 2 * shA;
-          b.knx += nx * imp * 2 * shB; b.kny += ny * imp * 2 * shB;
-          if (imp > 0) {
-            a.v *= 1 - 0.08 * shA;
-            b.v *= 1 - 0.08 * shB;
-          }
-        }
-        if (imp > 0 && !aT && !bT) {
-          {
-            // HONK! the one that did the bumping toots its horn
-            var hk = va > -vb ? a : b;
-            if (!(hk.honkCool > 0)) {
-              hk.honkCool = 0.7;
-              Sfx.honk(1 / Math.sqrt(hk.weight), this.near(hk.x, hk.y));
-            }
-          }
-        }
-      }
+      if (d > 0 && d < 9) { this.bumpPair(a, b, dx, dy, d, false); }
     }
   }
   // the train of triple tar trailing a kart: drive into a blob and you spin
@@ -7566,6 +7602,7 @@ Game.prototype.update = function (dt, inp) {
 };
 Game.prototype.choose = function (n) {        // confirm on a list screen
   var st = this.state;
+  if (st === "online") { this.onlinePick(n); return; }
   if (st === "title") {
     if (n === MODES.length) { this.go("online"); Net.err = ""; }
     else if (n === MODES.length + 1) { this.go("profile"); }
@@ -11788,10 +11825,7 @@ Net.hostGot = function (game, cl, m) {
     if (kb && rcb.netHost && rcb.state === "race" && !kb.finished) {
       var near = function (o) { return o && Math.hypot(o[0] - kb.x, o[1] - kb.y) < 60; };    // (sanity: they're close by)
       if (m.t === "box" && near(rcb.boxes[m.j | 0])) { rcb.boxHit(kb, m.j | 0); }
-      if (m.t === "coin" && near(rcb.coinList[m.j | 0]) && rcb.coinHit(kb, m.j | 0)) {
-        rcb.coinFly.pop();                            // they've already counted it: count it now here too
-        if (kb.coins < COIN_MAX) { kb.coins++; } kb.nCoins = (kb.nCoins || 0) + 1;
-      }
+      if (m.t === "coin" && near(rcb.coinList[m.j | 0])) { rcb.coinHit(kb, m.j | 0); }
     }
   }
 };
@@ -11998,9 +12032,10 @@ Race.prototype.netApply = function (s) {
     var k = this.karts[i], d = s.K[i];
     if (!k) { continue; }
     if (k === me && me.predict) {                   // my kart: I drive it here
+      ["sndHop", "sndHit", "sndHitV", "sndLand", "sndBoost"].forEach(function (f1) { delete d[f1]; });
       var keepC = me.coinsAt !== undefined && this.t - me.coinsAt < 2 && d.coins !== undefined && d.coins < me.coins;
       for (var f0 in d) { if (!NET_OWN[f0] && !(f0 === "coins" && keepC)) { me[f0] = d[f0]; } }
-      if (d.boost > (me.boost || 0) + 0.25) { me.boost = d.boost; if (d.boostKind) { me.boostKind = d.boostKind; } }   // a turbo item
+      if (d.boost > (me.boost || 0) + 0.25) { me.boost = d.boost; if (d.boostKind) { me.boostKind = d.boostKind; } me.sndBoost = d.boostKind || me.boostKind || "item"; }   // a turbo item
       continue;
     }
     for (var f in d) {
@@ -12012,8 +12047,14 @@ Race.prototype.netApply = function (s) {
     }
   }
   this.netSeen = true;
+  var myBl = me && me.predict ? this.blasts.filter(function (b) { return b.mine && b.age < 0.45; }) : [];
   NET_LISTS.forEach(function (n) { if (s[n]) { self[n] = self.netDec(s[n]); } });
-  if (me && me.predict) { this.coinFly = this.coinFly.filter(function (c) { return c.k !== me; }); }   // mine: already in my seat
+  if (me && me.predict) {
+    this.blasts = this.blasts.filter(function (b) { return !(b.col === "stars" && Math.hypot(b.x - me.x, b.y - me.y) < 20); }).concat(myBl);
+  }
+  if (me && me.predict) {                         // my coins fly here (the host's copies would double up)
+    this.coinFly = this.coinFly.filter(function (c) { return c.k !== me; }).concat(this.netMyFly || []);
+  }
   var cool = this.netAsked || {};                  // ones I just took: stay gone till the host agrees
   if (s.boxes) { s.boxes.forEach(function (t, j) { var b = self.boxes[j]; if (b && !(cool["b" + j] > self.t && t <= 0)) { b[2] = t; } }); }
   if (s.coins) { s.coins.forEach(function (t, j) { var c = self.coinList[j]; if (c && !(cool["c" + j] > self.t && t <= 0)) { c[2] = t; } }); }
@@ -12043,22 +12084,8 @@ Race.prototype.netBumpKarts = function (me) {
   for (var i = 0; i < this.karts.length; i++) {
     var o = this.karts[i];
     if (o === me || o.fall > 0 || Math.abs((o.z || 0) - (me.z || 0)) > 6) { continue; }
-    var dx = me.x - o.x, dy = me.y - o.y, d = Math.hypot(dx, dy);
-    if (!(d > 0 && d < 9)) { continue; }
-    var nx = dx / d, ny = dy / d;
-    me.x += nx * (9 - d); me.y += ny * (9 - d);          // they don't move for me here: I take the whole push
-    var vm = (Math.cos(me.heading) * nx + Math.sin(me.heading) * ny) * me.v + me.knx * nx + me.kny * ny;
-    var vo = (Math.cos(o.heading) * nx + Math.sin(o.heading) * ny) * o.v;
-    var closing = vo - vm;
-    if (closing > 4 && !(me.bumpCool > this.t)) {
-      me.bumpCool = this.t + 0.15;
-      var Pm = bumpPower(me), Po = bumpPower(o), sh = Po / (Pm + Po);
-      var imp = 14 + closing * 0.75;
-      if ((o.surge > 0 || o.jet > 0) && !(me.surge > 0)) { imp = 70; sh = 1; }
-      me.knx += nx * imp * 2 * sh; me.kny += ny * imp * 2 * sh;
-      me.v *= 1 - 0.08 * sh;
-      if (!(me.hitCool > 0)) { me.hitCool = 0.25; me.sndHit = "thud"; me.sndHitV = Math.min(1, 0.4 + closing / 120); }
-    }
+    var dx = o.x - me.x, dy = o.y - me.y, d = Math.hypot(dx, dy);
+    if (d > 0 && d < 9) { this.bumpPair(me, o, dx, dy, d, true); }   // same bonk + honk as the host's
   }
 };
 Race.prototype.netStep = function (dt, myCtrl) {
@@ -12072,7 +12099,9 @@ Race.prototype.netStep = function (dt, myCtrl) {
       if (myCtrl) { for (var key in myCtrl) { c[key] = myCtrl[key]; } }
       c.itemDown = false;
       me.update(dt, c, this);
+      var nb0 = this.blasts.length;
       this.treeBump(me);                            // trees, rocks, crates: solid here too
+      for (var bl = nb0; bl < this.blasts.length; bl++) { this.blasts[bl].mine = true; }
       this.netBumpKarts(me);                        // and the other karts
       if (me.lost > 1.6) { me.lost = 0; me.respawn(this.track); }   // way off: back on the road
       // boxes and coins I drive through: tell the host straight away
@@ -12092,9 +12121,8 @@ Race.prototype.netStep = function (dt, myCtrl) {
           if (cc2[2] <= 0 && me.z <= 4 && (me.x - cc2[0]) * (me.x - cc2[0]) + (me.y - cc2[1]) * (me.y - cc2[1]) < 64 &&
               !(cool["c" + ci] > this.t)) {
             cool["c" + ci] = this.t + 1.5; Net.send(Net.conn, { t: "coin", j: ci });
-            cc2[2] = COIN_RESPAWN;                    // gone from the road now, counted now
-            if (me.coins < COIN_MAX) { me.coins++; }
-            me.coinsAt = this.t; Sfx.coin(me.coins); if (this.netPrev) { this.netPrev.coins = me.coins; }
+            cc2[2] = COIN_RESPAWN;                    // gone from the road now: hops up into my seat
+            this.flyCoin(me, cc2[0], cc2[1]); this.coinFly[this.coinFly.length - 1].mine = true;
           }
         }
       }
@@ -12119,6 +12147,21 @@ Race.prototype.netStep = function (dt, myCtrl) {
     k.orbitA = (k.orbitA || 0) + dt * 6;
   });
   this.blasts.forEach(function (b) { b.age += dt; });
+  this.blasts = this.blasts.filter(function (b) { return !b.mine || b.age < 0.45; });
+  for (var fi = this.coinFly.length - 1; fi >= 0; fi--) {    // my coins: up, then down into the seat, then counted
+    var fc = this.coinFly[fi]; if (!fc.mine) { continue; }
+    fc.t += dt;
+    var fu = Math.min(1, fc.t / 0.5), fm = Math.min(1, fu * 1.8);
+    fc.x = fc.x0 + (me.x - fc.x0) * fm; fc.y = fc.y0 + (me.y - fc.y0) * fm;
+    fc.z = 2 + me.z + 20 * Math.sin(Math.PI * fu) * (1 - fu * 0.35);
+    if (fu >= 1) {
+      this.coinFly.splice(fi, 1);
+      if (me.coins < COIN_MAX) { me.coins++; }
+      me.coinsAt = this.t; Sfx.coin(me.coins);
+      if (this.netPrev) { this.netPrev.coins = me.coins; }
+    }
+  }
+  this.netMyFly = this.coinFly.filter(function (c) { return c.mine; });
   // orbs and seekers: keep them flying between the host's updates (smooth, not jumpy)
   if (!this.netFrozen) {
     this.shots.forEach(function (sh) {
@@ -12286,6 +12329,17 @@ Game.prototype.drawOnline = function () {
   drawText("UP TO 4 PLAYERS. NEEDS THE INTERNET", W / 2, 120, [150, 150, 190], 1, "c");
   if (Net.err) { drawText(Net.err, W / 2, 138, [255, 120, 120], 1, "c"); }
 };
+var JOIN_KEYS = null;
+function joinKeys() {                              // QWERTY: where each key sits
+  if (JOIN_KEYS) { return JOIN_KEYS; }
+  JOIN_KEYS = [];
+  ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"].forEach(function (row, r) {
+    var x0 = 10 + [0, 11, 33][r];
+    row.split("").forEach(function (ch, c) { JOIN_KEYS.push({ ch: ch, x: x0 + c * 22, y: 50 + r * 20, w: 20 }); });
+  });
+  JOIN_KEYS.push({ ch: "DEL", x: 64, y: 110, w: 50 }, { ch: "JOIN", x: 126, y: 110, w: 50 });
+  return JOIN_KEYS;
+}
 Game.prototype.drawJoin = function () {
   var self = this, code = this.joinCode || "";
   this.menuBg("JOIN A ROOM");
@@ -12293,17 +12347,15 @@ Game.prototype.drawJoin = function () {
     var bx = 80 + i * 21;
     fillRect(bx, 26, 18, 20, pk(i === code.length ? [255, 230, 90] : [120, 120, 170]));
     fillRect(bx + 1, 27, 16, 18, pk([24, 20, 56]));
-    if (code.charAt(i)) { drawText(code.charAt(i), bx + 9, 30, [255, 255, 255], 2, "c"); }
+    if (code.charAt(i)) { drawCode(code.charAt(i), bx + 9, 29, [255, 255, 255], 2, "c"); }
   }
-  var keys = NET_LETTERS.split("").concat(["DEL", "JOIN"]);   // tap a letter
-  keys.forEach(function (ch, n) {                       // 3 rows of 8 letters, then DEL / JOIN
-    var col = n % 8, row = Math.floor(n / 8), w = ch.length > 1 ? 40 : 20;
-    var x = 34 + col * 22, y = 52 + row * 19;
-    if (n >= 24) { x = n === 24 ? 72 : 128; y = 52 + 3 * 19; }
-    var on = n === self.cursor, can = ch !== "JOIN" || code.length === 4;
+  joinKeys().forEach(function (kk, n) {                  // a normal keyboard: QWERTY rows, then DEL / JOIN
+    var ch = kk.ch, x = kk.x, y = kk.y, w = kk.w;
+    var on = n === self.cursor, can = ch === "JOIN" ? code.length === 4 : ch === "DEL" || NET_LETTERS.indexOf(ch) >= 0;
     fillRect(x, y, w, 18, pk(on ? [255, 230, 90] : [90, 90, 140]));
     fillRect(x + 1, y + 1, w - 2, 16, pk(ch === "JOIN" ? (can ? [50, 140, 70] : [50, 60, 60]) : [30, 26, 66]));
-    drawText(ch, x + w / 2, y + 5, can ? [255, 255, 255] : [130, 130, 150], 1, "c");
+    if (ch.length > 1) { drawText(ch, x + w / 2, y + 6, can ? [255, 255, 255] : [90, 90, 120], 1, "c"); }
+    else { drawCode(ch, x + w / 2, y + 2, can ? [255, 255, 255] : [90, 90, 120], 2, "c"); }
     self.addHot(x, y, w, 18, function () { self.cursor = n; self.joinKey(ch); }, function () { self.cursor = n; });
   });
   drawText(IS_TOUCH ? "TAP THE LETTERS" : "TYPE THE CODE, THEN ENTER", W / 2, 134, [200, 200, 230], 1, "c");
@@ -12315,7 +12367,7 @@ Game.prototype.joinKey = function (ch) {
   else if (ch === "JOIN") { if (code.length === 4) { Net.join(this, code); return; } }
   else if (code.length < 4 && NET_LETTERS.indexOf(ch) >= 0) { code += ch; }
   this.joinCode = code; Net.err = "";
-  if (code.length === 4) { this.cursor = 25; }   // jump to JOIN
+  if (code.length === 4) { this.cursor = joinKeys().length - 1; }   // jump to JOIN
 };
 // the room: everyone's racer, then a little menu (racer / start / leave)
 Game.prototype.lobbyItems = function () {
@@ -12326,16 +12378,16 @@ Game.prototype.drawLobby = function () {
   this.menuBg(host ? "YOUR ROOM" : "ROOM " + (Net.code || ""));
   if (host) {
     drawText("CODE", W / 2, 23, [200, 200, 235], 1, "c");
-    drawText(Net.code || "....", W / 2, 31, [255, 230, 90], 3, "c");
+    drawCode(Net.code || "....", W / 2, 30, [255, 230, 90], 2, "c");
   } else {
     drawText(Net.status, W / 2, 26, [200, 200, 235], 1, "c");
   }
   var badV = host ? Net.clients.filter(function (c) { return c.v !== BUILD; }).map(function (c) { return c.v || "OLD"; })
                    : (Net.gotLobby && Net.hostV !== BUILD ? [Net.hostV || "OLD"] : []);
   if (badV.length) {                                // different versions don't race well together
-    darkenRect(0, 38, W, 11, 0.8);
+    darkenRect(0, 45, W, 10, 0.8);
     drawText((host ? "FRIEND HAS V" + badV[0] : "HOST HAS V" + badV[0]) + ", YOU HAVE V" + BUILD + " - UPDATE BOTH",
-             W / 2, 40, [255, 120, 120], 1, "c");
+             W / 2, 47, [255, 120, 120], 1, "c");
   }
   var list = host ? [this.sel[0]].concat(Net.clients.map(function (c) { return c.ri; })) : Net.lobby;
   darkenRect(26, 50, 190, 50, 0.5);
@@ -12411,14 +12463,18 @@ Game.prototype.netKeys = function (m) {            // menu controls on the onlin
     if (m.back) { this.go("title"); this.cursor = MODES.length; Net.err = ""; }
     else if (m.confirm) { this.onlinePick(this.cursor); }
   } else if (st === "join") {
-    var n = NET_LETTERS.length + 2, cu = this.cursor;
+    var ks = joinKeys(), n = ks.length, cu = Math.min(this.cursor, n - 1);
     if (m.left) { cu = (cu + n - 1) % n; }
     if (m.right) { cu = (cu + 1) % n; }
-    if (m.up) { cu = cu >= 24 ? 16 + (cu - 24) * 4 : cu < 8 ? 24 + (cu >= 4 ? 1 : 0) : cu - 8; }
-    else if (m.down) { cu = cu >= 24 ? (cu - 24) * 4 : cu >= 16 ? 24 + (cu % 8 >= 4 ? 1 : 0) : cu + 8; }
+    if (m.up || m.down) {                            // the key above / below (nearest across)
+      var me = ks[cu], ry = me.y + (m.up ? -20 : 20), best = -1, bd = 1e9;
+      if (ry < 50) { ry = 110; } if (ry > 110) { ry = 50; }
+      ks.forEach(function (k, j) { var dd = Math.abs(k.x + k.w / 2 - me.x - me.w / 2); if (k.y === ry && dd < bd) { bd = dd; best = j; } });
+      if (best >= 0) { cu = best; }
+    }
     this.cursor = cu;
     if (m.back) { this.go("online"); this.cursor = 1; }
-    else if (m.confirm) { this.joinKey((NET_LETTERS + "").split("").concat(["DEL", "JOIN"])[this.cursor]); }
+    else if (m.confirm) { this.joinKey(joinKeys()[Math.min(this.cursor, joinKeys().length - 1)].ch); }
   } else if (st === "lobby") {
     var li = this.lobbyItems(), ls = Math.min(this.lobSel || 0, li.length - 1);
     if (m.up) { ls = (ls + li.length - 1) % li.length; }
