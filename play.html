@@ -4216,6 +4216,28 @@ function itemLog(k, it, slot) {
   var L = k.ilog || (k.ilog = {}), r = L[it] || (L[it] = [0, 0, 0]);
   r[slot]++;
 }
+// a kart drives through item box i / coin i (online, a friend's phone can
+// say so itself, so a late copy of their kart never misses one)
+Race.prototype.boxHit = function (k, i) {
+  var bx = this.boxes[i];
+  if (!bx || bx[2] > 0) { return false; }
+  bx[2] = 3;
+  // glass smash: loud for players, quieter for CPUs nearby
+  this.sound("glass", bx[0], bx[1], { vol: k.player >= 0 ? 1 : 0.5, rate: rand(0.95, 1.08) });
+  if (k.item === null && k.pending === null) {
+    k.pending = this.rollItem(k);
+    k.roll = k.ai ? 0.6 : 1.0; k.rollAge = 0; k.rollSeed = Math.floor(Math.random() * 12);
+    if (k.player >= 0 && !k.remote && !this.demo) { Sfx.rollStart(this.humans.indexOf(k)); }
+  }
+  return true;
+};
+Race.prototype.coinHit = function (k, i) {
+  var cc = this.coinList[i];
+  if (!cc || cc[2] > 0 || k.finished) { return false; }
+  cc[2] = COIN_RESPAWN;
+  this.flyCoin(k, cc[0], cc[1]);
+  return true;
+};
 var INTRO_LEN = 7.4;
 Race.prototype.skipIntro = function () {
   if (this.state !== "intro") { return; }
@@ -4495,11 +4517,7 @@ Race.prototype.update = function (dt, inputs) {
     for (j = 0; j < ks.length; j++) {
       k = ks[j];
       if (k.fall > 0 || k.z > 4 || k.finished) { continue; }   // past the line: no more coins
-      if ((k.x - cc[0]) * (k.x - cc[0]) + (k.y - cc[1]) * (k.y - cc[1]) < 64) {
-        cc[2] = COIN_RESPAWN;
-        this.flyCoin(k, cc[0], cc[1]);
-        break;
-      }
+      if ((k.x - cc[0]) * (k.x - cc[0]) + (k.y - cc[1]) * (k.y - cc[1]) < 64) { this.coinHit(k, i); break; }
     }
   }
   // spilled coins: pop out of a kart that got hit, bounce, vanish after 10s
@@ -4601,17 +4619,7 @@ Race.prototype.update = function (dt, inputs) {
     for (j = 0; j < ks.length; j++) {
       k = ks[j];
       if (k.fall > 0 || k.z > 8) { continue; }
-      if ((k.x - bx[0]) * (k.x - bx[0]) + (k.y - bx[1]) * (k.y - bx[1]) < 81) {
-        bx[2] = 3;
-        // glass smash: loud for players, quieter for CPUs nearby
-        this.sound("glass", bx[0], bx[1], { vol: k.player >= 0 ? 1 : 0.5, rate: rand(0.95, 1.08) });
-        if (k.item === null && k.pending === null) {
-          k.pending = this.rollItem(k);
-          k.roll = k.ai ? 0.6 : 1.0; k.rollAge = 0; k.rollSeed = Math.floor(Math.random() * 12);
-          if (k.player >= 0 && !k.remote && !this.demo) { Sfx.rollStart(this.humans.indexOf(k)); }
-        }
-        break;
-      }
+      if ((k.x - bx[0]) * (k.x - bx[0]) + (k.y - bx[1]) * (k.y - bx[1]) < 81) { this.boxHit(k, i); break; }
     }
   }
   // oil / tar slicks (land after a short toss)
@@ -7015,6 +7023,10 @@ Game.prototype.maxPlayers = function () { return Math.min(4, padCount() + (IS_TO
 Game.prototype.canTwo = function () { return this.maxPlayers() > 1; };
 Game.prototype.go = function (st) { this.state = st; this.cursor = 0; };
 Game.prototype.goBack = function () {
+  if (this.netPick && (this.state === "racers" || this.state === "karts")) {
+    if (this.state === "karts") { this.go("racers"); return; }
+    this.netPick = false; this.go("lobby"); return;
+  }
   if (Net.role === "host" && this.state === "cc") { this.go("lobby"); Net.hostLobby(this); return; }
   if (this.state === "lobby") { this.lobSel = this.lobbyItems().length - 1; return; }   // points at leave (confirm to go)
   if (this.state === "gift") { this.go("lobby"); return; }
@@ -7180,6 +7192,7 @@ Game.prototype.afterKarts = function () {
     }
   }
   for (var i = 0; i < this.players; i++) { Settings.set("kart_" + RACERS[this.sel[i]][0], this.kartSel[i]); }
+  if (this.netPick) { this.netPickDone(); return; }   // online: back to the room
   Settings.set("last", { sel: this.sel.slice(), kart: this.kartSel.slice(), cc: this.cc });
   this.afterRacers();
 };
@@ -7189,6 +7202,10 @@ Game.prototype.afterRacers = function () {
 };
 Game.prototype.takenBy = function (ri, notMe) {    // is another player on this driver?
   for (var a = 0; a < this.players; a++) { if (a !== notMe && this.sel[a] === ri) { return true; } }
+  if (this.netPick && Net.lobby) {                   // online: someone else in the room has them
+    var me = Net.role === "host" ? 0 : Net.me;
+    for (var o = 0; o < Net.lobby.length; o++) { if (o !== me && Net.lobby[o] === ri) { return true; } }
+  }
   return false;
 };
 Game.prototype.stepRacer = function (i, step) {     // grid: +-1 across, +-4 down
@@ -7642,6 +7659,11 @@ Game.prototype.renderInner = function () {
       darkenRect(0, H / 2 - 12, W, 22, 0.65);
       drawText("WAITING FOR PLAYERS TO LOAD... " + nr + "/" + Net.clients.length, W / 2, H / 2 - 8, [255, 230, 90], 1, "c");
       drawText("STARTS IN " + Math.max(0, Math.ceil(30 - (rc.netWaitT || 0))) + "S AT MOST", W / 2, H / 2 + 1, [200, 200, 235], 1, "c");
+    }
+    if (Net.role && (rc.netHost || rc.netClient)) {      // connection check: round trip, in ms
+      var pg = rc.netHost ? Net.clients.reduce(function (a, c) { return Math.max(a, c.ping || 0); }, 0) : (Net.ping || 0);
+      var stale = rc.netClient && Net.lastSnapAt && performance.now() - Net.lastSnapAt > 1500;
+      drawText(stale ? "CONNECTION LOST?" : "PING " + pg + "MS", 4, H - 8, stale || pg > 250 ? [255, 120, 120] : pg > 120 ? [255, 220, 120] : [150, 230, 150], 1);
     }
     if (rc.state === "intro" && !rc.paused) { this.hotOX = 0; this.addHot(0, 0, W, H, function () { self.tapped = true; }); }
     if (rc.paused) { this.hotOX = 0; this.hotOY = OY = (H - 160) >> 1; this.drawPause(); OY = 0; }
@@ -11669,6 +11691,14 @@ Net.reset = function () {
 };
 Net.send = function (conn, m) { try { if (conn && conn.open !== false) { conn.send(m); } } catch (e) { } };
 Net.toAll = function (m) { Net.clients.forEach(function (c) { Net.send(c.conn, m); }); };
+// for the constant stream (pictures of the race, where my kart is): if the
+// line's backed up, skip this one - the next is newer anyway. Queuing them is
+// what makes a slow connection fall further and further behind.
+Net.sendFast = function (conn, m) {
+  var dc = conn && conn.dataChannel;
+  if (dc && dc.bufferedAmount > 24000) { Net.dropped = (Net.dropped || 0) + 1; return false; }
+  Net.send(conn, m); return true;
+};
 
 // HOST: make a room
 Net.host = function (game) {
@@ -11737,11 +11767,21 @@ Net.hostGot = function (game, cl, m) {
     c.aimBack = !!(f & 16); c.aimFwd = !!(f & 32); c.gasManual = !!(f & 64);
     // a quick tap can land between two of the host's frames and be lost:
     // a press holds on for a few frames here so it's always seen
-    if (c.itemDown && !cl.lastItem) { cl.itemLatch = 3; }
-    if (c.drift && !cl.lastDrift) { cl.driftLatch = 3; }
+    if ((m.ip | 0) > (cl.itemN || 0) || (c.itemDown && !cl.lastItem)) { cl.itemLatch = 3; }
+    if ((m.dp | 0) > (cl.driftN || 0) || (c.drift && !cl.lastDrift)) { cl.driftLatch = 3; }
+    cl.itemN = Math.max(cl.itemN || 0, m.ip | 0); cl.driftN = Math.max(cl.driftN || 0, m.dp | 0);
     cl.lastItem = c.itemDown; cl.lastDrift = c.drift;
+    if (m.e) { cl.ping = Math.max(0, Math.round(performance.now() - m.e)); }
+    if ((m.q | 0) < (cl.seq || 0)) { return; }      // an old one arriving late
     cl.ctrl = c; cl.seq = m.q | 0;
-    if (Array.isArray(m.k) && m.k.length >= 13 && m.k.slice(0, 10).every(function (v) { return isFinite(+v); })) { cl.st = m.k; }
+    if (Array.isArray(m.k) && m.k.length >= 13 && m.k.slice(0, 10).every(function (v) { return isFinite(+v); })) { cl.st = m.k; cl.stT = performance.now(); }
+  } else if (m.t === "box" || m.t === "coin") {     // a friend drove through one (their phone saw it)
+    var rcb = game.race, kb = rcb && rcb.all[cl.idx];
+    if (kb && rcb.netHost && rcb.state === "race" && !kb.finished) {
+      var near = function (o) { return o && Math.hypot(o[0] - kb.x, o[1] - kb.y) < 60; };    // (sanity: they're close by)
+      if (m.t === "box" && near(rcb.boxes[m.j | 0])) { rcb.boxHit(kb, m.j | 0); }
+      if (m.t === "coin" && near(rcb.coinList[m.j | 0])) { rcb.coinHit(kb, m.j | 0); }
+    }
   }
 };
 Net.dropClient = function (game, cl) {
@@ -11828,7 +11868,7 @@ Net.clientGot = function (game, m) {
   } else if (m.t === "full") {
     Net.fail("THAT ROOM IS FULL (4 PLAYERS)");
   } else if (m.t === "start") {
-    Net.me = m.you; game.netStart = m; game.mode = "vs"; game.cc = m.cc; game.players = 1; game.cup = null;
+    Net.me = m.you; game.netStart = m; game.mode = "vs"; game.netPick = false; game.cc = m.cc; game.players = 1; game.cup = null;
     game.loadTrack(m.track, "netrace");
   } else if (m.t === "gift" || m.t === "spr") {
     netExtraGot(game, m, null);
@@ -11932,6 +11972,9 @@ Race.prototype.netSnap = function (full) {
 // client: take the host's picture of the race
 Race.prototype.netApply = function (s) {
   var self = this;
+  if (s.ts) { Net.lastTs = s.ts; }
+  Net.lastSnapAt = performance.now();
+  if (s.pg && s.pg[Net.me] !== undefined) { Net.ping = s.pg[Net.me]; }
   NET_RACE.forEach(function (f) { if (s[f] !== undefined) { self[f] = s[f]; } });
   this.netT = s.rt; this.netFrozen = !!s.hp;
   var me = this.humans[0];
@@ -11986,6 +12029,20 @@ Race.prototype.netStep = function (dt, myCtrl) {
       c.itemDown = false;
       me.update(dt, c, this);
       if (me.lost > 1.6) { me.lost = 0; me.respawn(this.track); }   // way off: back on the road
+      // boxes and coins I drive through: tell the host straight away
+      if (me.fall <= 0) {
+        var cool = this.netAsked || (this.netAsked = {});
+        for (var bi = 0; bi < this.boxes.length; bi++) {
+          var bb = this.boxes[bi];
+          if (bb[2] <= 0 && me.z <= 8 && (me.x - bb[0]) * (me.x - bb[0]) + (me.y - bb[1]) * (me.y - bb[1]) < 81 &&
+              !(cool["b" + bi] > this.t)) { cool["b" + bi] = this.t + 1; Net.send(Net.conn, { t: "box", j: bi }); }
+        }
+        for (var ci = 0; ci < this.coinList.length; ci++) {
+          var cc2 = this.coinList[ci];
+          if (cc2[2] <= 0 && me.z <= 4 && (me.x - cc2[0]) * (me.x - cc2[0]) + (me.y - cc2[1]) * (me.y - cc2[1]) < 64 &&
+              !(cool["c" + ci] > this.t)) { cool["c" + ci] = this.t + 1; Net.send(Net.conn, { t: "coin", j: ci }); }
+        }
+      }
       me.nx = me.x; me.ny = me.y; me.nh = me.heading;
     }
   }
@@ -12080,6 +12137,7 @@ Game.prototype.raceStep = function (dt, inputs) {
     Net.clients.forEach(function (c) {
       var k = rc.all[c.idx], st = c.st;
       if (!k || !st || k.ai || k.finished || rc.state !== "race") { return; }
+      if (performance.now() - (c.stT || 0) > 1500) { k.netPuppet = false; return; }   // gone quiet: run it here
       k.netPuppet = true;
       k.x = +st[0]; k.y = +st[1]; k.heading = +st[2]; k.v = +st[3]; k.z = +st[4]; k.vz = +st[5];
       k.drift = st[6] | 0; k.charge = +st[7]; k.fall = +st[8]; k.trickT = +st[9]; k.trickKind = String(st[10] || "") || null;
@@ -12096,20 +12154,29 @@ Game.prototype.netTick = function (dt, inp) {
     Net.snapT += dt;
     if (Net.snapT >= NET_SNAP) {
       Net.snapT = 0; Net.full = (Net.full + 1) % 40;
-      Net.toAll(rc.netSnap(Net.full === 0));
+      var snap = rc.netSnap(Net.full === 0);
+      snap.ts = Math.round(performance.now());       // (friends send it back: that's their ping)
+      snap.pg = {}; Net.clients.forEach(function (c) { if (c.idx) { snap.pg[c.idx] = c.ping || 0; } });
+      Net.clients.forEach(function (c) {
+        if (!Net.sendFast(c.conn, snap)) { Net.full = 39; }    // skipped one: send everything next time
+      });
     }
   } else if (Net.role === "client" && rc && rc.netClient && this.state === "race") {
     var c = inp.p[0] || new Controls();
     var f = (c.gas ? 1 : 0) | (c.brake ? 2 : 0) | (c.drift ? 4 : 0) | (c.itemDown ? 8 : 0) |
             (c.aimBack ? 16 : 0) | (c.aimFwd ? 32 : 0) | (c.gasManual ? 64 : 0);
     Net.seq = (Net.seq || 0) + 1;                   // every frame, numbered (for smoothing)
-    var me = rc.humans[0], m = { t: "in", s: Math.round((c.steer || 0) * 100), f: f, q: Net.seq };
+    var me = rc.humans[0];
+    if (c.itemDown && !Net.prevItem) { Net.itemN = (Net.itemN || 0) + 1; }   // presses, counted: a lost message can't lose one
+    if (c.drift && !Net.prevDrift) { Net.driftN = (Net.driftN || 0) + 1; }
+    Net.prevItem = c.itemDown; Net.prevDrift = c.drift;
+    var m = { t: "in", s: Math.round((c.steer || 0) * 100), f: f, q: Net.seq, ip: Net.itemN || 0, dp: Net.driftN || 0, e: Net.lastTs || 0 };
     if (me && me.predict) {                         // where my kart is (I drive it; the host copies it)
       m.k = [netRound(me.x), netRound(me.y), netRound(me.heading), netRound(me.v), netRound(me.z || 0), netRound(me.vz || 0),
              me.drift || 0, netRound(me.charge || 0), netRound(me.fall || 0), netRound(me.trickT || 0), me.trickKind || "",
              netRound(me.steerVis || 0), me.hop ? 1 : 0];
     }
-    Net.send(Net.conn, m);
+    if (!Net.sendFast(Net.conn, m)) { delete m.k; Net.send(Net.conn, m); }   // backed up: just the controls
   }
 };
 // host starts a race: everyone's in it
@@ -12182,7 +12249,7 @@ Game.prototype.joinKey = function (ch) {
 };
 // the room: everyone's racer, then a little menu (racer / start / leave)
 Game.prototype.lobbyItems = function () {
-  return Net.role === "host" ? ["RACER", "KART", "START", "ADD FRIENDS", "GIFT", "CLOSE ROOM"] : ["RACER", "KART", "ADD FRIENDS", "GIFT", "LEAVE ROOM"];
+  return Net.role === "host" ? ["RACER + KART", "START", "ADD FRIENDS", "GIFT", "CLOSE ROOM"] : ["RACER + KART", "ADD FRIENDS", "GIFT", "LEAVE ROOM"];
 };
 Game.prototype.drawLobby = function () {
   var self = this, host = Net.role === "host", items = this.lobbyItems();
@@ -12217,25 +12284,18 @@ Game.prototype.drawLobby = function () {
     var y = 104 + n * 8, on = n === self.lobSel, w = 140, x = (W - w) / 2;
     if (on) { fillRect(x, y - 1, w, 8, pk([60, 54, 120])); }
     var kn = (KARTS.filter(function (k) { return k.id === self.kartSel[0]; })[0] || KARTS[1]).name;
-    var label = it === "RACER" ? "< " + RACERS[list[host ? 0 : Net.me] >= 0 ? list[host ? 0 : Net.me] : self.sel[0]][0] + " >" :
-                it === "KART" ? "< KART: " + kn + " >" :
+    var label = it === "RACER + KART" ? "CHANGE RACER + KART" :
                 it === "START" ? (Net.clients.length ? "START" : "START ALONE") : it;
-    var col = it === "START" ? [140, 255, 150] : it === "RACER" || it === "KART" ? [255, 230, 90] : it === "ADD FRIENDS" || it === "GIFT" ? [140, 220, 255] : [255, 160, 160];
+    var col = it === "START" ? [140, 255, 150] : it === "RACER + KART" ? [255, 230, 90] : it === "ADD FRIENDS" || it === "GIFT" ? [140, 220, 255] : [255, 160, 160];
     drawText(label, W / 2, y, on ? col : [190, 190, 220], 1, "c");
-    if (it === "RACER" || it === "KART") {         // tap the left / right half to change
-      var pick = it === "KART" ? function (d) { self.lobbyKart(d); } : function (d) { self.lobbyPick(d); };
-      self.addHot(x, y - 1, w / 2, 8, function () { self.lobSel = n; pick(-1); }, function () { self.lobSel = n; });
-      self.addHot(x + w / 2, y - 1, w / 2, 8, function () { self.lobSel = n; pick(1); }, function () { self.lobSel = n; });
-    } else {
-      self.addHot(x, y - 1, w, 8, function () { self.lobSel = n; self.lobbyDo(it); }, function () { self.lobSel = n; });
-    }
+    self.addHot(x, y - 1, w, 8, function () { self.lobSel = n; self.lobbyDo(it); }, function () { self.lobSel = n; });
   });
   var msg = Net.err ? Net.err : Net.noteT > 0 ? Net.note : host ? Net.clients.length + " FRIEND" + (Net.clients.length === 1 ? "" : "S") + " IN THE ROOM" :
             Net.busy ? "THE HOST IS PICKING A TRACK..." : "WAITING FOR THE HOST TO START";
   drawText(msg, W / 2, 152, Net.err ? [255, 120, 120] : Net.noteT > 0 ? [255, 230, 90] : [200, 200, 235], 1, "c");
 };
 Game.prototype.lobbyDo = function (it) {
-  if (it === "KART") { return; }
+  if (it === "RACER + KART") { this.netPickOpen(); return; }
   if (it === "START") { if (Net.code) { this.lobbyStart(); } }
   else if (it === "ADD FRIENDS") { netAddFriends(); }
   else if (it === "GIFT") { this.giftOpen(); }
@@ -12287,12 +12347,10 @@ Game.prototype.netKeys = function (m) {            // menu controls on the onlin
     if (m.up) { ls = (ls + li.length - 1) % li.length; }
     if (m.down) { ls = (ls + 1) % li.length; }
     this.lobSel = ls;
-    if (m.left) { if (li[ls] === "KART") { this.lobbyKart(-1); } else { this.lobbyPick(-1); } }   // left / right: racer (or kart)
-    if (m.right) { if (li[ls] === "KART") { this.lobbyKart(1); } else { this.lobbyPick(1); } }
+
     if (m.back) { this.lobSel = li.length - 1; }    // points at leave; still needs a confirm
     else if (m.confirm && li[ls] !== "RACER") { this.lobbyDo(li[ls]); }
-    else if (m.confirm && li[ls] === "RACER") { this.lobSel = 1; }
-    else if (m.confirm && li[ls] === "KART") { this.lobSel = Net.role === "host" ? 2 : ls; }
+
   }
 };
 Game.prototype.onlinePick = function (n) {
@@ -12320,6 +12378,24 @@ function netTags(rc, names) {
 Net.sendEmote = function (game, text, tier) {
   if (Net.role === "client" && Net.conn) { Net.send(Net.conn, { t: "emo", e: text, r: tier }); }
   else if (Net.role === "host") { Net.toAll({ t: "emo", i: 0, e: text, r: tier }); }
+};
+
+// RACER + KART in the room: the same picking screens as a normal race
+Game.prototype.netPickOpen = function () {
+  this.netPick = true; this.players = 1; this.mode = "vs";
+  var mine = Net.lobby && Net.lobby[Net.role === "host" ? 0 : Net.me];
+  if (mine !== undefined && mine >= 0) { this.sel[0] = mine; }
+  this.go("racers");
+};
+Game.prototype.netPickDone = function () {          // chose a kart: back to the room with it
+  this.netPick = false;
+  if (Net.role === "host") {
+    if (Net.takenRi(this.sel[0], null) && Net.clients.some(function (c) { return c.ri === game.sel[0]; })) { this.sel[0] = Net.freeRi(this.sel[0], null); }
+    Net.hostLobby(this);
+  } else if (Net.conn) {
+    Net.send(Net.conn, { t: "pick", ri: this.sel[0], nm: profName(), kt: this.kartSel[0] });
+  }
+  this.go("lobby"); this.lobSel = 0;
 };
 
 // =============================================================== friends online
