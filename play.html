@@ -1272,12 +1272,16 @@ function leanShift(p, lean) {
   if (c === "W" && p[2] >= 2.5 && p[0] <= -1) { return [lean * 1.1 * (p[2] - 2.5) / 2.5, 0]; }   // torso
   return [0, 0];
 }
-function renderKartFrame(pal, f, lean, model, nf) {
+function renderKartFrame(pal, f, lean, model, nf, rot) {
   var cp = Math.cos(0.38), sp = Math.sin(0.38), outline = pk([18, 18, 28]), i;
   var M = MODELS[model] || MODELS.kart, VOX = M.vox, TOP = M.top;
   // res: pixels per sprite pixel. 2 = an "upscaled" model drawn at double detail
   // (it is shown at the same size as everything else, just finer)
-  var S = M.res || 1, SW = KSPR_W * S, SH = KSPR_H * S, SGX = KGX * S, SGY = KGY * S;
+  // rot: a flip / barrel roll in the air - the model turned for real (and a
+  // bigger box so a kart standing on its nose still fits)
+  var S = M.res || 1, SW = (rot ? TRICK_W : KSPR_W) * S, SH = (rot ? TRICK_H : KSPR_H) * S,
+      SGX = (rot ? TRICK_GX : KGX) * S, SGY = (rot ? TRICK_GY : KGY) * S;
+  var rcp = rot ? Math.cos(rot.p) : 1, rsp = rot ? Math.sin(rot.p) : 0, rcr = rot ? Math.cos(rot.r) : 1, rsr = rot ? Math.sin(rot.r) : 0;
   {
     var th = f / (nf || KART_FRAMES) * TAU, ct = Math.cos(th), st = Math.sin(th);
     var n = SW * SH, px = new Uint32Array(n), a = new Uint8Array(n);
@@ -1285,6 +1289,14 @@ function renderKartFrame(pal, f, lean, model, nf) {
     for (i = 0; i < VOX.length; i++) {
       var p = VOX[i], ls = M.tilt ? [(lean || 0) * p[2] * 0.32, -Math.abs(lean || 0) * p[2] * 0.05] : leanShift(p, lean || 0);
       if (ls[0] || ls[1]) { p = [p[0], p[1] + ls[0], p[2] + ls[1], p[3]]; }
+      var topZ = 1;
+      if (rot) {                                // flip (nose over) then roll (round the nose line), about the middle
+        var px0 = p[0], pz0 = p[2] - 4;
+        var x1 = px0 * rcp - pz0 * rsp, z1 = px0 * rsp + pz0 * rcp;
+        var y2 = p[1] * rcr - z1 * rsr, z2 = p[1] * rsr + z1 * rcr;
+        p = [x1, y2, z2 + 4, p[3]];
+        topZ = rcp * rcr;                       // which way the kart's top faces now
+      }
       var depth = p[0] * ct - p[1] * st;        // away from the camera
       var sx = p[0] * st + p[1] * ct;           // screen right
       var sy = -p[2] * cp - depth * sp;         // screen down
@@ -1298,7 +1310,7 @@ function renderKartFrame(pal, f, lean, model, nf) {
       var j = Y * SW + X;
       if (near >= zb[j]) {
         zb[j] = near;
-        var lit = (TOP[i] ? 1.15 : 0.95) * (1 - Math.max(0, depth) * 0.02);
+        var lit = (TOP[i] ? (topZ > 0.4 ? 1.15 : topZ < -0.4 ? 0.8 : 0.95) : 0.95) * (1 - Math.max(0, depth) * 0.02);
         px[j] = pk(shade(pal[p[3]], lit)); a[j] = 1;
       }
     }
@@ -1357,6 +1369,16 @@ var BOX_FRAMES = [];
   BOX_FRAMES.push(sprite(BOX_ROWS,
     { Y: c, O: shade(c, 0.55), W: [255, 255, 255] }));
 });
+
+// ---- flips and barrel rolls: the kart model turned in 3D (16 steps a turn)
+var TRICK_W = 34, TRICK_H = 30, TRICK_GX = 17, TRICK_GY = 21, TRICK_CACHE = {};
+function kartTrickSprite(color, model, f, nf, pitchStep, rollStep) {
+  var key = color.join(",") + "|" + (model || "") + "|" + f + "|" + nf + "|" + pitchStep + "|" + rollStep;
+  var hit = TRICK_CACHE[key];
+  if (hit) { return hit; }
+  return (TRICK_CACHE[key] = renderKartFrame(kartPalette(color), f, 0, model, nf,
+                                             { p: pitchStep / 16 * TAU, r: rollStep / 16 * TAU }));
+}
 
 // ---- more karts: voxel models (x forward, y right, z up; half-unit cells).
 // Extra palette letters (see kartPalette): A banana yellow, F banana dark,
@@ -4819,7 +4841,7 @@ Race.prototype.update = function (dt, inputs) {
       }
     } else if (k.fall <= 0 && k.z <= 0) {
       k.lost += dt;
-      if (k.lost > 1.6) { k.respawn(tr); }
+      if (k.lost > 1.6 && !k.netPuppet) { k.respawn(tr); }   // (a friend's phone puts its own kart back)
     }
     var fwd = Math.cos(k.heading) * tr.tx[j] + Math.sin(k.heading) * tr.ty[j];
     k.wrong = (fwd < -0.2 && k.v > 15) ? k.wrong + dt : 0;
@@ -6037,11 +6059,8 @@ Renderer.prototype.kart = function (kt, sx, sy, k, t) {
     if (kt.jetAge < 0.12) { return; }                // still inside the smoke
     var relJ = wrap(kt.heading - Math.atan2(kt.y - this.cy, kt.x - this.cx));
     var yq = Math.round(relJ / TAU * 32);
-    if (yq === 0) {                                  // from behind: the hand-drawn rear view
-      blit(A10_BANKS[bi + 3][Math.floor(t * 20) % 2], Math.round(sx) + bi * Math.round(js), jy, js, false, 0);
-    } else {                                         // any other side: the turned model
-      blit(a10Turned(yq / 32 * TAU * A10_YAW_SIGN, bi * 0.12, Math.floor(t * 20) % 2), Math.round(sx), jy + Math.round(4 * js), js, false, 0);
-    }
+    // one model from every side (so the shading doesn't jump as it turns)
+    blit(a10Turned((yq % 32) / 32 * TAU * A10_YAW_SIGN, bi * 0.12, Math.floor(t * 20) % 2), Math.round(sx), jy + Math.round(4 * js), js, false, 0);
     return;
   }
   if (kt.safeT > 0 && Math.floor(t * 12) % 2) { return; }   // blinking
@@ -6122,21 +6141,14 @@ Renderer.prototype.kart = function (kt, sx, sy, k, t) {
     else if (kt.land > 0) { sw = scale * 1.12; sh = scale * 0.84; }
   }
   BLIT_SHEAR = Math.abs(leanAmt) > 0.02 ? leanAmt * rightX * 0.45 : 0;   // the low side dips
-  if (kt.trickT > 0 && kt.trickKind && kt.trickKind !== "spin") {   // barrel rolls and flips
-    var tp = 1 - kt.trickT / (kt.trickDur || TRICK_T), phi = tp * TAU, dS = spr.s || 1, cr = Math.cos(rel);
-    var roll = kt.trickKind === "rollL" || kt.trickKind === "rollR";
-    // seen from behind / in front, a roll turns in the picture and a flip squashes;
-    // seen from the side it's the other way round
-    var inPlane = Math.abs(cr) > 0.7 ? roll : !roll;
-    if (inPlane) {
-      var dirR = roll ? (kt.trickKind === "rollL" ? -1 : 1) * (cr < 0 ? -1 : 1) :
-                        (kt.trickKind === "front" ? 1 : -1) * (Math.sin(rel) > 0 ? -1 : 1);
-      var rsp = turnedSprite(spr, Math.round(tp * 16) % 16 * dirR);
-      lift += (spr.h - rsp.h) / dS * sh / 2; spr = rsp;
-    } else {
-      var cf = Math.cos(phi), sh2 = sh * Math.max(0.15, Math.abs(cf));
-      if (cf < 0) { spr = vflipSprite(spr); }
-      lift += spr.h / dS * (sh - sh2) / 2; sh = sh2;
+  if (kt.trickT > 0 && kt.trickKind && kt.trickKind !== "spin" && kt.fall <= 0) {   // barrel rolls and flips, in 3D
+    var tp = 1 - kt.trickT / (kt.trickDur || TRICK_T), stp = Math.round(tp * 16) % 16;
+    if (stp) {
+      var fk = kartFrameIndex(rel, NF);
+      spr = kartTrickSprite(kt.color, kt.cls && kt.cls.model, fk, NF,
+                            kt.trickKind === "front" ? stp : kt.trickKind === "back" ? -stp : 0,
+                            kt.trickKind === "rollR" ? stp : kt.trickKind === "rollL" ? -stp : 0);
+      lift += ((KSPR_H - KGY) - (TRICK_H - TRICK_GY)) * scale;   // the bigger picture, same air height
     }
   }
   blit(spr, sx, sy, sw, false, lift, sh);
@@ -6788,7 +6800,7 @@ var MODES = [
   { id: "vs", name: "VS RACE", col: [255, 120, 120], info: "ANY TRACK, ANY CC" },
   { id: "battle", name: "BATTLE", col: [200, 140, 255], info: "POP EVERYONE'S BALLOONS" }];
 var BACK_OF = { players: "title", cc: "players", racers: "cc", karts: "racers",
-                cups: "karts", tracks: "cups", arenas: "karts", stats: "title", settings: "title" };
+                cups: "karts", tracks: "cups", arenas: "karts", stats: "title", settings: "title", binds: "settings" };
 
 // ---- career stats, kept on this device
 function statsLoad() {
@@ -7491,6 +7503,8 @@ Game.prototype.update = function (dt, inp) {
     this.netKeys(m);
   } else if (st === "gift") {
     this.giftKeys(m);
+  } else if (st === "binds") {
+    this.bindKeys(m, dt);
   } else if (st === "race") {
     if (this.race.paused) { this.pauseMenu(m); this.raceStep(dt, inp.p); return; }
     // finished: cruise with the circling camera until any button
@@ -7596,7 +7610,7 @@ Game.prototype.renderInner = function () {
                 cups: this.drawCups, tracks: this.drawTracks,
                 arenas: this.drawArenas, profile: this.drawProfile, name: this.drawName, shop: this.drawShop,
                 ach: this.drawAch, items: this.drawItems, kartstats: this.drawKartStats,
-                themes: this.drawThemes, friends: this.drawFriends, friend: this.drawFriend, gift: this.drawGift };
+                themes: this.drawThemes, friends: this.drawFriends, friend: this.drawFriend, gift: this.drawGift, binds: this.drawBinds };
   if (st === "demo") { this.drawDemo(); return; }
   if (st === "podium") { this.drawPodium(); return; }
   if (menus[st]) { menus[st].call(this); return; }
@@ -7622,6 +7636,12 @@ Game.prototype.renderInner = function () {
     for (i = 0; i < rc.humans.length; i++) {
       if (rc.humans.length === 1) { this.drawHud(rc, 0); }
       else { this.drawHudSplit(rc, i, views[i]); }
+    }
+    if (rc.netWait) {                              // online: holding the start until everyone's loaded
+      var nr = Net.clients.filter(function (c) { return c.readyId === rc.netId; }).length;
+      darkenRect(0, H / 2 - 12, W, 22, 0.65);
+      drawText("WAITING FOR PLAYERS TO LOAD... " + nr + "/" + Net.clients.length, W / 2, H / 2 - 8, [255, 230, 90], 1, "c");
+      drawText("STARTS IN " + Math.max(0, Math.ceil(30 - (rc.netWaitT || 0))) + "S AT MOST", W / 2, H / 2 + 1, [200, 200, 235], 1, "c");
     }
     if (rc.state === "intro" && !rc.paused) { this.hotOX = 0; this.addHot(0, 0, W, H, function () { self.tapped = true; }); }
     if (rc.paused) { this.hotOX = 0; this.hotOY = OY = (H - 160) >> 1; this.drawPause(); OY = 0; }
@@ -7668,7 +7688,7 @@ Game.prototype.modeName = function () {
 // ---- menu backgrounds: a fly-through of a random track (or the cup / track
 // you're pointing at). Only one track fits in memory, so the next one is
 // built a little each frame behind a still of the last one, then faded in.
-var BG_MENUS = { gift: 1, profile: 1, name: 1, shop: 1, ach: 1, items: 1, kartstats: 1, online: 1, join: 1, lobby: 1, title: 1, players: 1, cc: 1, racers: 1, karts: 1, stats: 1, cups: 1, tracks: 1, arenas: 1 };
+var BG_MENUS = { binds: 1, gift: 1, profile: 1, name: 1, shop: 1, ach: 1, items: 1, kartstats: 1, online: 1, join: 1, lobby: 1, title: 1, players: 1, cc: 1, racers: 1, karts: 1, stats: 1, cups: 1, tracks: 1, arenas: 1 };
 Game.prototype.bgWant = function () {
   var st = this.state;
   if (st === "cups") { return CUPS[this.cursor].tracks; }
@@ -8580,6 +8600,7 @@ Game.prototype.setItems = function (inPause) {
   a.push({ n: "SMOOTH DISTANCE", tog: "smoothfar", def: true });
   a.push({ n: "CRT FILTER", tog: "crt" });
   a.push({ n: "FPS COUNTER", tog: "fps" });
+  if (!inPause) { a.push({ n: "CONTROLS", act: "binds" }); }
   if (inPause && IS_TOUCH) { a.push({ n: "MOVE BUTTONS", act: "layout" }); }
   a.push({ n: "BACK", act: "back" });
   return a;
@@ -8608,6 +8629,7 @@ Game.prototype.settingsNav = function (m, inPause) {
 Game.prototype.setDo = function (it) {
   if (it.tog) { this.setToggle(it.tog); }
   else if (it.act === "layout") { openLayoutEditor(); }
+  else if (it.act === "binds") { this.go("binds"); this.bindRow = 0; this.bindCol = 0; this.bindWait = null; }
   else if (it.act === "back") { return "back"; }
   return null;
 };
@@ -8661,8 +8683,9 @@ Game.prototype.drawSettingsList = function (inPause, x0, y0, w, gap, onBack) {
 Game.prototype.drawSettingsPage = function () {
   var self = this;
   this.menuBg("SETTINGS", [170, 200, 255]);
-  darkenRect(40, 30, 160, 8 + this.setItems(false).length * 15, 0.55);   // (draw distance takes a row)
-  this.drawSettingsList(false, 40, 36, 160, 15, function () { self.go("title"); self.cursor = MODES.length + 2; });
+  var nS = this.setItems(false).length, gS = nS > 8 ? 12 : 15;
+  darkenRect(40, 28, 160, 8 + nS * gS, 0.55);   // (draw distance takes a row)
+  this.drawSettingsList(false, 40, 34, 160, gS, function () { self.go("title"); self.cursor = MODES.length + 2; });
 };
 
 // ---------------------------------------------------------------- pause menu
@@ -10767,6 +10790,15 @@ function getPads() {
   return list;
 }
 function padCount() { return getPads().length; }
+// a face / shoulder button set to ITEM BEHIND / AHEAD throws on its own
+// (the d-pad ones just aim, with the item button)
+function padBtnItem(pad, list) {
+  for (var i = 0; i < (list || []).length; i++) {
+    var n = list[i], bt = pad.buttons[n];
+    if (n !== 12 && n !== 13 && bt && bt.pressed) { return true; }
+  }
+  return false;
+}
 function padState(pad, i) {
   var b = function (n) { return !!(pad.buttons[n] && pad.buttons[n].pressed); };
   var prev = padPrev[i] || {};
@@ -10777,12 +10809,12 @@ function padState(pad, i) {
   if (Math.abs(ay) < 0.35) { ay = 0; }
   var now = { left: b(14) || ax < -0.5, right: b(15) || ax > 0.5,
               up: b(12) || ay < -0.5, down: b(13) || ay > 0.5,
-              a: b(0), back: b(8), start: b(9), b: b(1), ls: b(10), rs: b(11) };
+              a: b(0), back: b(8), start: b(9), b: b(1), ls: padAny(pad, PAD_MAP.emote), rs: padAny(pad, PAD_MAP.spray) };
   var s = {
     steer: ax !== 0 ? Math.max(-1, Math.min(1, ax)) :
            (b(14) ? -1 : 0) + (b(15) ? 1 : 0),
-    gas: b(0) || b(7), brake: b(1) || b(2) || b(6), hop: b(5),
-    item: b(4) || b(3),
+    gas: padAny(pad, PAD_MAP.gas), brake: padAny(pad, PAD_MAP.brake), hop: padAny(pad, PAD_MAP.hop),
+    item: padAny(pad, PAD_MAP.item) || padBtnItem(pad, PAD_MAP.itemBack) || padBtnItem(pad, PAD_MAP.itemFwd),
     left: now.left && !prev.left, right: now.right && !prev.right,
     up: now.up && !prev.up, down: now.down && !prev.down,
     confirm: (now.a && !prev.a) || (now.start && !prev.start),
@@ -10791,8 +10823,8 @@ function padState(pad, i) {
     emote: now.ls && !prev.ls,                 // left stick click: shout an emote
     spray: now.rs && !prev.rs,                 // right stick click: spray your tag
     // d-pad, or the stick pushed firmly straight down / up (not while steering)
-    aimBack: b(13) || (ay > 0.8 && Math.abs(ax) < 0.45),
-    aimFwd: b(12) || (ay < -0.8 && Math.abs(ax) < 0.45)
+    aimBack: padAny(pad, PAD_MAP.itemBack) || (ay > 0.8 && Math.abs(ax) < 0.45),
+    aimFwd: padAny(pad, PAD_MAP.itemFwd) || (ay < -0.8 && Math.abs(ax) < 0.45)
   };
   padPrev[i] = now;
   return s;
@@ -11148,7 +11180,8 @@ function readInputs(state, players) {
   // emotes: keys 1-4 pick one; the CHAT button / a stick click goes round them
   var emote = pressed.Digit1 ? 1 : pressed.Digit2 ? 2 : pressed.Digit3 ? 3 : pressed.Digit4 ? 4 : pressed.T_emote ? "next" : 0;
   for (i = 0; i < pads.length && !emote; i++) { if (pads[i].emote) { emote = "next"; } }
-  var spray = !!(pressed.KeyG || pressed.T_spray);
+  var spray = !!(anyPressed(KEYS_ALL.spray || ["KeyG"]) || pressed.T_spray);
+  if (!emote && anyPressed(KEYS_ALL.emote || [])) { emote = "next"; }
   for (i = 0; i < pads.length; i++) { if (pads[i].spray) { spray = true; } }
   // driving controls
   var p = [];
@@ -11415,6 +11448,138 @@ function openGhostPanel(o) {
   }
 }
 
+// =============================================================== controls
+// Settings > CONTROLS: change which key / controller button does what.
+// Kept on this device ("pkgp_binds"). Keyboard changes are for one player
+// (two players sharing a keyboard keep their own split layout).
+var BIND_ACTS = [
+  { id: "gas", n: "GAS" }, { id: "brake", n: "BRAKE" },
+  { id: "left", n: "STEER LEFT", padNo: "STICK / D-PAD" }, { id: "right", n: "STEER RIGHT", padNo: "STICK / D-PAD" },
+  { id: "hop", n: "HOP / DRIFT" }, { id: "item", n: "USE ITEM" },
+  { id: "itemBack", n: "ITEM BEHIND" }, { id: "itemFwd", n: "ITEM AHEAD" },
+  { id: "emote", n: "CHAT (EMOTE)" }, { id: "spray", n: "SPRAY TAG" }
+];
+var KEY_DEF = {}, PAD_DEF = { gas: [0, 7], brake: [1, 2, 6], hop: [5], item: [4, 3], itemBack: [13], itemFwd: [12],
+                              emote: [10], spray: [11] };
+var PAD_MAP = {};
+(function () { for (var k in KEYS_ALL) { KEY_DEF[k] = KEYS_ALL[k].slice(); } KEY_DEF.emote = ["KeyT"]; KEY_DEF.spray = ["KeyG"]; })();
+function bindsLoad() { try { return JSON.parse(localStorage.getItem("pkgp_binds") || "{}") || {}; } catch (e) { return {}; } }
+function bindsSave(b) { try { localStorage.setItem("pkgp_binds", JSON.stringify(b)); } catch (e) { } }
+function applyBinds() {
+  var b = bindsLoad(), kb = b.key || {}, pb = b.pad || {}, a;
+  for (a in KEY_DEF) { KEYS_ALL[a] = kb[a] ? [kb[a]] : KEY_DEF[a].slice(); }
+  for (a in PAD_DEF) { PAD_MAP[a] = pb[a] !== undefined ? [pb[a]] : PAD_DEF[a].slice(); }
+  for (a in KEYS_ALL) { KEYS_ALL[a].forEach(function (k) { if (GAME_KEYS.indexOf(k) < 0) { GAME_KEYS.push(k); } }); }
+}
+applyBinds();
+function padAny(pad, list) {
+  for (var i = 0; i < (list || []).length; i++) { var bt = pad.buttons[list[i]]; if (bt && bt.pressed) { return true; } }
+  return false;
+}
+function keyLabel(k) {
+  if (!k) { return "-"; }
+  var m = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Space: "SPACE", ShiftLeft: "L SHIFT",
+            ShiftRight: "R SHIFT", AltLeft: "L ALT", AltRight: "R ALT", ControlLeft: "L CTRL", ControlRight: "R CTRL",
+            Enter: "ENTER", NumpadEnter: "NUM ENTER", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", Comma: ",",
+            Backspace: "BKSP", Tab: "TAB", CapsLock: "CAPS" };
+  if (m[k]) { return m[k]; }
+  return k.replace(/^Key/, "").replace(/^Digit/, "").replace(/^Numpad/, "NUM ").toUpperCase().slice(0, 8);
+}
+var PAD_NAMES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "BACK", "START", "L3", "R3", "D-UP", "D-DOWN", "D-LEFT", "D-RIGHT"];
+function padLabel(n) { return n === undefined ? "-" : PAD_NAMES[n] || "BTN " + n; }
+function bindText(list, f) { var s = (list || []).map(f).join("/"); return s.length > 13 ? s.slice(0, 12) + "+" : s || "-"; }
+// set one: if another action had that key / button, it takes this one's old one (a swap)
+function bindSet(col, act, val) {
+  var b = bindsLoad(), side = col === 0 ? "key" : "pad", cur = col === 0 ? KEYS_ALL : PAD_MAP;
+  b[side] = b[side] || {};
+  var mine = (cur[act] || [])[0];
+  for (var other in cur) {
+    if (other !== act && (cur[other] || []).indexOf(val) >= 0) { b[side][other] = mine !== undefined ? mine : null; }
+  }
+  b[side][act] = val;
+  for (var o2 in b[side]) { if (b[side][o2] === null) { delete b[side][o2]; } }
+  bindsSave(b); applyBinds();
+}
+Game.prototype.drawBinds = function () {
+  var self = this, rows = BIND_ACTS.length + 2;
+  this.menuBg("CONTROLS", [170, 200, 255]);
+  darkenRect(8, 20, 224, rows * 9 + 22, 0.6);
+  drawText("KEYBOARD", 142, 24, [150, 150, 190], 1, "c");
+  drawText("CONTROLLER", 202, 24, [150, 150, 190], 1, "c");
+  var bw = this.bindWait;
+  for (var r = 0; r < rows; r++) {
+    (function (n) {
+      var y = 33 + n * 9, on = n === self.bindRow;
+      if (n < BIND_ACTS.length) {
+        var A = BIND_ACTS[n];
+        drawText(A.n, 14, y, on ? [255, 255, 255] : [190, 190, 220], 1);
+        [0, 1].forEach(function (col) {
+          var x = col ? 174 : 114, sel = on && self.bindCol === col, waiting = bw && bw.act === A.id && bw.col === col;
+          var txt = waiting ? (Math.floor(self.t * 3) % 2 ? "PRESS..." : "") :
+                    col === 0 ? bindText(KEYS_ALL[A.id], keyLabel) : A.padNo ? A.padNo : bindText(PAD_MAP[A.id], padLabel);
+          if (sel) { fillRect(x - 1, y - 2, 58, 9, pk(waiting ? [120, 60, 40] : [60, 54, 120])); }
+          drawText(txt, x + 28, y, A.padNo && col ? [120, 120, 150] : sel ? [255, 230, 90] : [220, 220, 240], 1, "c");
+          self.addHot(x - 1, y - 2, 58, 10, function () { self.bindRow = n; self.bindCol = col; self.bindStart(); },
+                      function () { if (!self.bindWait) { self.bindRow = n; self.bindCol = col; } });
+        });
+      } else {
+        var lb = n === BIND_ACTS.length ? "RESET TO DEFAULTS" : "BACK";
+        if (on) { fillRect(60, y - 2, 120, 9, pk([60, 54, 120])); }
+        drawText(lb, W / 2, y, on ? [255, 230, 90] : [190, 190, 220], 1, "c");
+        self.addHot(60, y - 2, 120, 10, function () { self.bindRow = n; self.bindDo(); }, function () { self.bindRow = n; });
+      }
+    })(r);
+  }
+  drawText(bw ? (bw.col ? "PRESS A CONTROLLER BUTTON (ESC TO CANCEL)" : "PRESS A KEY (ESC TO CANCEL)") :
+           "PICK ONE, THEN PRESS THE NEW KEY / BUTTON", W / 2, 33 + rows * 9 + 3, [255, 230, 140], 1, "c");
+};
+Game.prototype.bindStart = function () {
+  var A = BIND_ACTS[this.bindRow];
+  if (!A || (this.bindCol === 1 && A.padNo)) { return; }
+  var snap = [];
+  (navigator.getGamepads ? navigator.getGamepads() : []).forEach(function (p, i) {
+    if (p) { snap[i] = p.buttons.map(function (b) { return b.pressed; }); }
+  });
+  this.bindWait = { act: A.id, col: this.bindCol, t: 0, snap: snap };
+};
+Game.prototype.bindDo = function () {
+  if (this.bindRow < BIND_ACTS.length) { this.bindStart(); return; }
+  if (this.bindRow === BIND_ACTS.length) { bindsSave({}); applyBinds(); Sfx.play("select"); return; }
+  this.bindWait = null; this.go("settings"); this.setSel = this.setItems(false).findIndex(function (it) { return it.act === "binds"; });
+};
+Game.prototype.bindKeys = function (m, dt) {
+  var bw = this.bindWait, rows = BIND_ACTS.length + 2;
+  if (bw) {                                       // waiting for the new button
+    bw.t += dt;
+    if (bw.col === 1 && bw.t > 0.15) {
+      var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (var i = 0; i < pads.length; i++) {
+        var p = pads[i]; if (!p) { continue; }
+        for (var j = 0; j < p.buttons.length; j++) {
+          var was = bw.snap[i] && bw.snap[i][j];
+          if (p.buttons[j].pressed && !was) { bindSet(1, bw.act, j); this.bindWait = null; Sfx.play("select"); padPrev[i] = {}; return; }
+          if (!p.buttons[j].pressed && bw.snap[i]) { bw.snap[i][j] = false; }
+        }
+      }
+    }
+    if (bw.t > 8) { this.bindWait = null; }       // gave up waiting
+    return;
+  }
+  if (this.bindRow === undefined) { this.bindRow = 0; this.bindCol = 0; }
+  if (m.up) { this.bindRow = (this.bindRow + rows - 1) % rows; }
+  if (m.down) { this.bindRow = (this.bindRow + 1) % rows; }
+  if (m.left || m.right) { this.bindCol = 1 - (this.bindCol || 0); }
+  if (m.back) { this.bindRow = rows - 1; this.bindDo(); }
+  else if (m.confirm) { this.bindDo(); }
+};
+document.addEventListener("keydown", function (e) {      // catching the new key
+  if (typeof game === "undefined" || !game || game.state !== "binds" || !game.bindWait || game.bindWait.col !== 0) { return; }
+  var k = keyName(e);
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (k !== "Escape") { bindSet(0, game.bindWait.act, k); Sfx.play("select"); }
+  game.bindWait = null;
+}, true);
+
 // ================================================================ online
 // Room-code multiplayer: one phone/PC HOSTS (it runs the race), up to three
 // friends JOIN with the 4-letter code. Devices find each other through the
@@ -11553,9 +11718,12 @@ Net.hostGot = function (game, cl, m) {
   if (!m || !m.t) { return; }
   if (m.t === "hello" || m.t === "pick") {
     cl.ri = Net.freeRi(m.ri | 0, cl);
+    if (typeof m.kt === "string" && CLASSES[m.kt]) { cl.kart = m.kt; }
     if (typeof m.nm === "string") { cl.name = m.nm.toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 10); }
     if (m.card) { cl.card = cleanCard(m.card); refreshFriend(cl.card); }
     Net.hostLobby(game);
+  } else if (m.t === "ready") {
+    cl.readyId = m.id | 0;
   } else if (m.t === "gift" || m.t === "spr") {
     netExtraGot(game, m, cl);
   } else if (m.t === "emo") {                       // a friend's emote: show it, tell everyone
@@ -11567,7 +11735,13 @@ Net.hostGot = function (game, cl, m) {
     c.steer = Math.max(-1, Math.min(1, (m.s | 0) / 100));
     c.gas = !!(f & 1); c.brake = !!(f & 2); c.drift = !!(f & 4); c.itemDown = !!(f & 8);
     c.aimBack = !!(f & 16); c.aimFwd = !!(f & 32); c.gasManual = !!(f & 64);
+    // a quick tap can land between two of the host's frames and be lost:
+    // a press holds on for a few frames here so it's always seen
+    if (c.itemDown && !cl.lastItem) { cl.itemLatch = 3; }
+    if (c.drift && !cl.lastDrift) { cl.driftLatch = 3; }
+    cl.lastItem = c.itemDown; cl.lastDrift = c.drift;
     cl.ctrl = c; cl.seq = m.q | 0;
+    if (Array.isArray(m.k) && m.k.length >= 13 && m.k.slice(0, 10).every(function (v) { return isFinite(+v); })) { cl.st = m.k; }
   }
 };
 Net.dropClient = function (game, cl) {
@@ -11581,10 +11755,11 @@ Net.dropClient = function (game, cl) {
 // who's in: [host, friends...] (racer numbers), told to everyone
 Net.hostLobby = function (game) {
   Net.lobby = [game.sel[0]].concat(Net.clients.map(function (c) { return c.ri; }));
+  Net.karts = [game.kartSel[0] || RACERS[game.sel[0]][2]].concat(Net.clients.map(function (c) { return c.kart || RACERS[Math.max(0, c.ri)][2]; }));
   Net.names = [profName()].concat(Net.clients.map(function (c) { return c.name || "FRIEND"; }));
   Net.cards = [myCard()].concat(Net.clients.map(function (c) { return c.card || null; }));
   Net.clients.forEach(function (c, i) {
-    Net.send(c.conn, { t: "lobby", ri: Net.lobby, you: i + 1, code: Net.code, busy: game.state !== "lobby", nm: Net.names, cards: Net.cards });
+    Net.send(c.conn, { t: "lobby", ri: Net.lobby, you: i + 1, code: Net.code, busy: game.state !== "lobby", nm: Net.names, cards: Net.cards, kt: Net.karts });
   });
 };
 // the race the host is starting: everyone's racer and kart
@@ -11593,7 +11768,7 @@ Net.raceSetup = function (game) {
   var humans = [game.sel[0]], karts = [game.kartSel[0]], names = [profName()];
   Net.clients.forEach(function (c, i) {
     c.idx = i + 1; c.ctrl = new Controls();
-    humans.push(c.ri); karts.push(RACERS[c.ri][2]); names.push(c.name || "FRIEND");
+    humans.push(c.ri); karts.push(c.kart || RACERS[c.ri][2]); names.push(c.name || "FRIEND");
   });
   return { humans: humans, karts: karts, names: names };
 };
@@ -11621,7 +11796,7 @@ Net.join = function (game, code) {
         Net.status = "IN ROOM " + code;
         (function hello() {                        // say hi until the room answers
           if (Net.conn !== conn || Net.gotLobby || Net.role !== "client") { return; }
-          Net.send(conn, { t: "hello", ri: game.sel[0], nm: profName(), card: myCard() });
+          Net.send(conn, { t: "hello", ri: game.sel[0], nm: profName(), card: myCard(), kt: game.kartSel[0] });
           setTimeout(hello, 1200);
         })();
       });
@@ -11647,7 +11822,7 @@ Net.hostGone = function (game) {
 Net.clientGot = function (game, m) {
   if (!m || !m.t) { return; }
   if (m.t === "lobby") {
-    Net.lobby = m.ri; Net.me = m.you; Net.busy = m.busy; Net.names = m.nm || null;
+    Net.lobby = m.ri; Net.me = m.you; Net.busy = m.busy; Net.names = m.nm || null; Net.karts = m.kt || null;
     Net.cards = (m.cards || []).map(cleanCard); Net.cards.forEach(function (c) { if (c) { refreshFriend(c); } });
     if (m.ri[m.you] !== undefined) { game.sel[0] = m.ri[m.you]; }
   } else if (m.t === "full") {
@@ -11763,11 +11938,9 @@ Race.prototype.netApply = function (s) {
   for (var i in s.K) {
     var k = this.karts[i], d = s.K[i];
     if (!k) { continue; }
-    if (k === me && me.predict) {                   // my kart: I drive it here; the host only corrects
-      var sv = me.srv || (me.srv = {});
-      for (var f0 in d) {
-        if (NET_OWN[f0]) { sv[f0] = d[f0]; } else { me[f0] = d[f0]; }
-      }
+    if (k === me && me.predict) {                   // my kart: I drive it here
+      for (var f0 in d) { if (!NET_OWN[f0]) { me[f0] = d[f0]; } }
+      if (d.boost > (me.boost || 0) + 0.25) { me.boost = d.boost; if (d.boostKind) { me.boostKind = d.boostKind; } }   // a turbo item
       continue;
     }
     for (var f in d) {
@@ -11779,16 +11952,6 @@ Race.prototype.netApply = function (s) {
     }
   }
   this.netSeen = true;
-  if (me && me.predict && me.srv && s.ack && s.ack[Net.me] && this.netHist) {
-    // where was I when the host had my controls up to here? the difference is my error
-    var h = this.netHist, a = s.ack[Net.me], e = null;
-    for (var hi = h.length - 1; hi >= 0; hi--) { if (h[hi][0] <= a) { e = h[hi]; break; } }
-    if (e && me.srv.x !== undefined) {
-      var ex = me.srv.x - e[1], ey = me.srv.y - e[2];
-      if (Math.hypot(ex, ey) > 45) { me.x = me.srv.x; me.y = me.srv.y; me.heading = me.srv.heading; this.netHist = []; me.cx = me.cy = 0; }
-      else { me.cx = ex; me.cy = ey; me.ch = wrap((me.srv.heading || me.heading) - e[3]); }
-    }
-  }
   NET_LISTS.forEach(function (n) { if (s[n]) { self[n] = self.netDec(s[n]); } });
   if (s.boxes) { s.boxes.forEach(function (t, j) { if (self.boxes[j]) { self.boxes[j][2] = t; } }); }
   if (s.coins) { s.coins.forEach(function (t, j) { if (self.coinList[j]) { self.coinList[j][2] = t; } }); }
@@ -11804,25 +11967,25 @@ Race.prototype.netApply = function (s) {
 };
 // client: between pictures, keep things moving smoothly
 // my own kart's movement, run here so it answers the controls instantly
+// (a friend's phone drives its own kart and tells the host where it is - so
+// it never gets pulled about by the host's copy arriving late)
 var NET_OWN = { x: 1, y: 1, heading: 1, v: 1, knx: 1, kny: 1, z: 1, vz: 1, drift: 1, charge: 1, hop: 1,
-                steerVis: 1, land: 1, popTier: 1, sparkPop: 1, rampOn: 1, rampLift: 1, surf: 1 };
+                steerVis: 1, land: 1, popTier: 1, sparkPop: 1, rampOn: 1, rampLift: 1, surf: 1,
+                airDir: 1, airV: 1, tricked: 1, trickT: 1, trickGround: 1, trickPop: 1, trickKind: 1, trickDur: 1,
+                driftReady: 1, fall: 1, fallV: 1, fallDir: 1, fallTilt: 1, fallX: 1, fallY: 1, crashT: 1, crashBack: 1,
+                bumpAir: 1, boost: 1, boostKind: 1, mtBoost: 1, lost: 1, trail: 1 };
 Race.prototype.netStep = function (dt, myCtrl) {
   var self = this, me = this.humans[0];
   if (me) {
-    var canPredict = this.state === "race" && !me.finished && !(me.spin > 0) && !(me.fall > 0) &&
-                     !(me.jet > 0) && !this.netFrozen;
-    if (canPredict && !me.predict) { me.predict = true; this.netHist = []; me.cx = me.cy = me.ch = 0; }
-    if (!canPredict && me.predict) { me.predict = false; if (me.srv) { me.nx = me.srv.x; me.ny = me.srv.y; me.nh = me.srv.heading; } }
+    var canPredict = this.state === "race" && !me.finished && !this.netFrozen;
+    if (canPredict && !me.predict) { me.predict = true; }
+    if (!canPredict && me.predict) { me.predict = false; me.nx = me.x; me.ny = me.y; me.nh = me.heading; }
     if (me.predict) {
       var c = new Controls();
       if (myCtrl) { for (var key in myCtrl) { c[key] = myCtrl[key]; } }
       c.itemDown = false;
       me.update(dt, c, this);
-      var fc = Math.min(1, dt * 6);               // ease out the error, a little each frame
-      var ax = (me.cx || 0) * fc, ay = (me.cy || 0) * fc;
-      me.x += ax; me.y += ay; me.heading = wrap(me.heading + (me.ch || 0) * fc);
-      (this.netHist || []).forEach(function (hh) { hh[1] += ax; hh[2] += ay; });   // (so it isn't counted twice)
-      me.cx *= 1 - fc; me.cy *= 1 - fc; me.ch *= 1 - fc;
+      if (me.lost > 1.6) { me.lost = 0; me.respawn(this.track); }   // way off: back on the road
       me.nx = me.x; me.ny = me.y; me.nh = me.heading;
     }
   }
@@ -11896,12 +12059,33 @@ Game.prototype.raceStep = function (dt, inputs) {
   if (!rc) { return; }
   if (rc.netClient) { rc.netStep(dt, inputs && inputs[0]); return; }
   if (rc.netHost) {
+    if (rc.netWait) {                               // everyone's track still loading: hold the start
+      rc.netWaitT = (rc.netWaitT || 0) + dt;
+      var all = Net.clients.every(function (c) { return c.readyId === rc.netId; });
+      if (all || rc.netWaitT > 30) { rc.netWait = false; } else { rc.updateCameras(dt); return; }
+    }
     var arr = [inputs[0] || new Controls()];
     for (var p = 1; p < rc.all.length; p++) { arr[p] = new Controls(); }
-    Net.clients.forEach(function (c) { if (c.idx > 0) { arr[c.idx] = c.ctrl; } });
+    Net.clients.forEach(function (c) {
+      if (c.idx <= 0) { return; }
+      var cc = new Controls(); for (var key in c.ctrl) { cc[key] = c.ctrl[key]; }
+      if (c.itemLatch > 0) { cc.itemDown = true; c.itemLatch--; }
+      if (c.driftLatch > 0) { cc.drift = true; c.driftLatch--; }
+      arr[c.idx] = cc;
+    });
     inputs = arr;
   }
   rc.update(dt, inputs);
+  if (rc.netHost) {                                 // friends drive their own karts: copy where they are
+    Net.clients.forEach(function (c) {
+      var k = rc.all[c.idx], st = c.st;
+      if (!k || !st || k.ai || k.finished || rc.state !== "race") { return; }
+      k.netPuppet = true;
+      k.x = +st[0]; k.y = +st[1]; k.heading = +st[2]; k.v = +st[3]; k.z = +st[4]; k.vz = +st[5];
+      k.drift = st[6] | 0; k.charge = +st[7]; k.fall = +st[8]; k.trickT = +st[9]; k.trickKind = String(st[10] || "") || null;
+      k.steerVis = +st[11]; k.lost = 0;
+    });
+  }
 };
 // every frame: send updates (host) or controls (friend)
 Game.prototype.netTick = function (dt, inp) {
@@ -11919,10 +12103,13 @@ Game.prototype.netTick = function (dt, inp) {
     var f = (c.gas ? 1 : 0) | (c.brake ? 2 : 0) | (c.drift ? 4 : 0) | (c.itemDown ? 8 : 0) |
             (c.aimBack ? 16 : 0) | (c.aimFwd ? 32 : 0) | (c.gasManual ? 64 : 0);
     Net.seq = (Net.seq || 0) + 1;                   // every frame, numbered (for smoothing)
-    Net.send(Net.conn, { t: "in", s: Math.round((c.steer || 0) * 100), f: f, q: Net.seq });
-    var me = rc.humans[0], hist = rc.netHist || (rc.netHist = []);
-    hist.push([Net.seq, me.x, me.y, me.heading, me.v]);
-    if (hist.length > 180) { hist.shift(); }
+    var me = rc.humans[0], m = { t: "in", s: Math.round((c.steer || 0) * 100), f: f, q: Net.seq };
+    if (me && me.predict) {                         // where my kart is (I drive it; the host copies it)
+      m.k = [netRound(me.x), netRound(me.y), netRound(me.heading), netRound(me.v), netRound(me.z || 0), netRound(me.vz || 0),
+             me.drift || 0, netRound(me.charge || 0), netRound(me.fall || 0), netRound(me.trickT || 0), me.trickKind || "",
+             netRound(me.steerVis || 0), me.hop ? 1 : 0];
+    }
+    Net.send(Net.conn, m);
   }
 };
 // host starts a race: everyone's in it
@@ -11931,6 +12118,7 @@ Game.prototype.startNetHostRace = function () {
   this.race = new Race(this.track, su.humans, { mode: "vs", cc: this.cc, karts: su.karts, local: [0] });
   netTags(this.race, su.names); netPids(this.race, Net.cards);
   this.race.netHost = true; this.race.netId = (Net.sent = (Net.sent || 0) + 1);
+  this.race.netWait = Net.clients.length > 0; this.race.netWaitT = 0;   // start once everyone has the track
   Net.snapT = 0; Net.full = 39;
   var self = this;
   Net.clients.forEach(function (c) {
@@ -11945,6 +12133,7 @@ Game.prototype.startNetClientRace = function () {
   this.race = new Race(this.track, m.humans, { mode: "vs", cc: m.cc, karts: m.karts, local: [Net.me] });
   netTags(this.race, m.names); netPids(this.race, (m.cards || []).map(cleanCard));
   this.race.netClient = true; this.race.netId = m.id;
+  Net.send(Net.conn, { t: "ready", id: m.id });   // tell the host this track's loaded
   this.kartSel[0] = m.karts[Net.me];
   this.state = "race";
 };
@@ -11993,7 +12182,7 @@ Game.prototype.joinKey = function (ch) {
 };
 // the room: everyone's racer, then a little menu (racer / start / leave)
 Game.prototype.lobbyItems = function () {
-  return Net.role === "host" ? ["RACER", "START", "ADD FRIENDS", "GIFT", "CLOSE ROOM"] : ["RACER", "ADD FRIENDS", "GIFT", "LEAVE ROOM"];
+  return Net.role === "host" ? ["RACER", "KART", "START", "ADD FRIENDS", "GIFT", "CLOSE ROOM"] : ["RACER", "KART", "ADD FRIENDS", "GIFT", "LEAVE ROOM"];
 };
 Game.prototype.drawLobby = function () {
   var self = this, host = Net.role === "host", items = this.lobbyItems();
@@ -12020,21 +12209,25 @@ Game.prototype.drawLobby = function () {
       blit(avatarSprite(cd.avatar || "helmet"), 34, y + 9, 1, false, 0);
       drawText("LV" + (cd.lv || 1), 186, y, [255, 230, 90], 1);
     }
-    drawText((nmL ? nmL + " - " : "") + R[0] + (mine ? " (YOU)" : ""), 80, y, mine ? [255, 255, 255] : [210, 210, 235], 1);
+    var kid = Net.karts && Net.karts[i], kl = kid && CLASSES[kid] ? CLASSES[kid].label : "";
+    drawText((nmL ? nmL + " - " : "") + R[0] + (kl ? " " + kl : "") + (mine ? " (YOU)" : ""), 80, y, mine ? [255, 255, 255] : [210, 210, 235], 1);
   }
   this.lobSel = Math.min(this.lobSel || 0, items.length - 1);
   items.forEach(function (it, n) {                 // the menu
-    var y = 105 + n * 9, on = n === self.lobSel, w = 120, x = (W - w) / 2;
-    if (on) { fillRect(x, y - 2, w, 9, pk([60, 54, 120])); }
+    var y = 104 + n * 8, on = n === self.lobSel, w = 140, x = (W - w) / 2;
+    if (on) { fillRect(x, y - 1, w, 8, pk([60, 54, 120])); }
+    var kn = (KARTS.filter(function (k) { return k.id === self.kartSel[0]; })[0] || KARTS[1]).name;
     var label = it === "RACER" ? "< " + RACERS[list[host ? 0 : Net.me] >= 0 ? list[host ? 0 : Net.me] : self.sel[0]][0] + " >" :
+                it === "KART" ? "< KART: " + kn + " >" :
                 it === "START" ? (Net.clients.length ? "START" : "START ALONE") : it;
-    var col = it === "START" ? [140, 255, 150] : it === "RACER" ? [255, 230, 90] : it === "ADD FRIENDS" || it === "GIFT" ? [140, 220, 255] : [255, 160, 160];
+    var col = it === "START" ? [140, 255, 150] : it === "RACER" || it === "KART" ? [255, 230, 90] : it === "ADD FRIENDS" || it === "GIFT" ? [140, 220, 255] : [255, 160, 160];
     drawText(label, W / 2, y, on ? col : [190, 190, 220], 1, "c");
-    if (it === "RACER") {                          // tap the left / right half to change
-      self.addHot(x, y - 2, w / 2, 9, function () { self.lobSel = n; self.lobbyPick(-1); }, function () { self.lobSel = n; });
-      self.addHot(x + w / 2, y - 2, w / 2, 9, function () { self.lobSel = n; self.lobbyPick(1); }, function () { self.lobSel = n; });
+    if (it === "RACER" || it === "KART") {         // tap the left / right half to change
+      var pick = it === "KART" ? function (d) { self.lobbyKart(d); } : function (d) { self.lobbyPick(d); };
+      self.addHot(x, y - 1, w / 2, 8, function () { self.lobSel = n; pick(-1); }, function () { self.lobSel = n; });
+      self.addHot(x + w / 2, y - 1, w / 2, 8, function () { self.lobSel = n; pick(1); }, function () { self.lobSel = n; });
     } else {
-      self.addHot(x, y - 2, w, 9, function () { self.lobSel = n; self.lobbyDo(it); }, function () { self.lobSel = n; });
+      self.addHot(x, y - 1, w, 8, function () { self.lobSel = n; self.lobbyDo(it); }, function () { self.lobSel = n; });
     }
   });
   var msg = Net.err ? Net.err : Net.noteT > 0 ? Net.note : host ? Net.clients.length + " FRIEND" + (Net.clients.length === 1 ? "" : "S") + " IN THE ROOM" :
@@ -12042,6 +12235,7 @@ Game.prototype.drawLobby = function () {
   drawText(msg, W / 2, 152, Net.err ? [255, 120, 120] : Net.noteT > 0 ? [255, 230, 90] : [200, 200, 235], 1, "c");
 };
 Game.prototype.lobbyDo = function (it) {
+  if (it === "KART") { return; }
   if (it === "START") { if (Net.code) { this.lobbyStart(); } }
   else if (it === "ADD FRIENDS") { netAddFriends(); }
   else if (it === "GIFT") { this.giftOpen(); }
@@ -12055,8 +12249,18 @@ Game.prototype.lobbyPick = function (d) {
   } else if (Net.conn) {
     var cur = Net.lobby[Net.me], want = cur;
     for (var m = 0; m < N_RACERS; m++) { want = (want + d + N_RACERS) % N_RACERS; if (Net.lobby.indexOf(want) < 0) { break; } }
-    Net.send(Net.conn, { t: "pick", ri: want, nm: profName() });
+    Net.send(Net.conn, { t: "pick", ri: want, nm: profName(), kt: this.kartSel[0] });
   }
+};
+// pick your kart in the room (any you own on this device)
+Game.prototype.lobbyKart = function (d) {
+  var own = KARTS.filter(function (k) { return kartOwned(k.id); }).map(function (k) { return k.id; });
+  if (!own.length) { return; }
+  var i = own.indexOf(this.kartSel[0]);
+  this.kartSel[0] = own[((i < 0 ? 0 : i) + d + own.length) % own.length];
+  Sfx.play("hover");
+  if (Net.role === "host") { Net.hostLobby(this); }
+  else if (Net.conn) { Net.send(Net.conn, { t: "pick", ri: Net.lobby[Net.me] === undefined ? this.sel[0] : Net.lobby[Net.me], nm: profName(), kt: this.kartSel[0] }); }
 };
 Game.prototype.lobbyStart = function () {
   this.mode = "vs"; this.players = 1; this.cup = null;
@@ -12083,11 +12287,12 @@ Game.prototype.netKeys = function (m) {            // menu controls on the onlin
     if (m.up) { ls = (ls + li.length - 1) % li.length; }
     if (m.down) { ls = (ls + 1) % li.length; }
     this.lobSel = ls;
-    if (m.left) { this.lobbyPick(-1); }            // left / right always changes your racer
-    if (m.right) { this.lobbyPick(1); }
+    if (m.left) { if (li[ls] === "KART") { this.lobbyKart(-1); } else { this.lobbyPick(-1); } }   // left / right: racer (or kart)
+    if (m.right) { if (li[ls] === "KART") { this.lobbyKart(1); } else { this.lobbyPick(1); } }
     if (m.back) { this.lobSel = li.length - 1; }    // points at leave; still needs a confirm
     else if (m.confirm && li[ls] !== "RACER") { this.lobbyDo(li[ls]); }
-    else if (m.confirm && li[ls] === "RACER") { this.lobSel = Net.role === "host" ? 1 : ls; }
+    else if (m.confirm && li[ls] === "RACER") { this.lobSel = 1; }
+    else if (m.confirm && li[ls] === "KART") { this.lobSel = Net.role === "host" ? 2 : ls; }
   }
 };
 Game.prototype.onlinePick = function (n) {
