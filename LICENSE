@@ -1,0 +1,14 @@
+Pixel Kart GP
+Copyright (c) 2026 NateDrew. All rights reserved.
+
+This repository and everything in it (the game's code, graphics, sound effects,
+jingles, track designs and characters) are the property of NateDrew.
+
+The source is visible here only so the game can be hosted on GitHub Pages.
+No license is granted. You may not copy, modify, redistribute, re-host, or sell
+this game or any part of it, in whole or in part, without written permission
+from NateDrew.
+
+The only exception is the track music in the music/ folder, which was written
+by other composers and released by them to the public domain (CC0). See
+music/CREDITS.txt.
