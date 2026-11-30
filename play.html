@@ -155,7 +155,7 @@ body.editing #sys { display: none; }
   </div>
 </div>
 <script>
-var BUILD = 201;                                       // version number: online players must match
+var BUILD = 202;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -8819,7 +8819,7 @@ Game.prototype.sounds = function () {
     Sfx.setMusic(st === "race" ? (rc.paused || rc.state === "finish" ? "menu" :
                  rc.state === "intro" || rc.state === "countdown" ? null : "race") :
                  st === "demo" || (st === "replay" && this.rp && !this.rp.paused) ? "race" :
-                 quietSt ? null : "menu");     // the after-race report: everything quiet
+                 "menu");                      // (the after-race report: menu music, the track itself quiet)
   }
   if (this.race) { this.race.quiet = !live && st !== "loading"; }   // nothing from the track behind the report screens
   this.cpuEngines(live ? "race" : st, rc);
@@ -8847,6 +8847,7 @@ Game.prototype.sounds = function () {
     // seeker homing in on you: alarm, louder and faster as it closes
     var sw = rc.state === "race" && !rc.paused ? k.seekWarn || 0 : 0;
     Sfx.loop("alarm" + i, "alarm", sw > 0 ? 0.45 + 0.55 * sw : 0, 1 + 0.25 * sw);
+    if (st === "replay") { continue; }      // (a replay plays these from its recording, for the kart being watched)
     if (k.trickShine > 0.5 && k.chimed !== k.trickN) { k.chimed = k.trickN; Sfx.chime(k.trickN || 1); }   // a trick: ding! (higher for each one in a row)
     if (!(k.trickShine > 0) && !k.tricked) { k.chimed = 0; }
     if (k.sndBoost) {                       // flame whoosh, biggest for the turbo item
@@ -12567,6 +12568,7 @@ var Sfx = (function () {
       ss.buffer = sb; ss.connect(ctx.destination); ss.start(0);
     } catch (e) { }
   }
+  var JINGLE = { win: 1, achieve: 1, lose: 1 };
   function play(name, o) {
     o = o || {};
     if (!ctx || !bufs[name] || muted) { return null; }
@@ -12574,7 +12576,9 @@ var Sfx = (function () {
     src.buffer = bufs[name];
     src.playbackRate.value = o.rate || 1;
     g.gain.value = (o.vol === undefined ? 1 : o.vol) * (MIX[name] || 1);
-    src.connect(g); g.connect(sfxBus);
+    if (JINGLE[name]) { g.gain.value *= 0.65; g.connect(musicUser); }   // victory / placing jingles: the MUSIC volume
+    else { g.connect(sfxBus); }
+    src.connect(g);
     var when = ctx.currentTime + (o.delay || 0);
     if (o.dur) { src.start(when, o.offset || 0, o.dur); } else { src.start(when, o.offset || 0); }
     if (o.fadeOut) {                         // soften the tail of a cut clip
@@ -16204,8 +16208,34 @@ Race.prototype.sound0 = function (name, x, y, o) {
   }
   return raceSoundBase.call(this, name, x, y, o);
 };
+// each kart's own sounds (the ones only its driver hears): boosts, hops, bumps,
+// landings, trick chimes, coins, laps. Noted per kart, so a replay plays the
+// ones of whoever you're watching. (CPUs' flags are cleared here; a player's
+// are used and cleared by the live sound code next frame.)
+function recKartSounds(rc) {
+  if (rc.paused) { return; }
+  var E = rc.rpKev || (rc.rpKev = []), M = rc.rpKmem || (rc.rpKmem = []);
+  rc.karts.forEach(function (k, i) {
+    var m = M[i] || (M[i] = { c: k.coins || 0, l: rc.lapOf(k), n: 0 }), t = rc.t;
+    if (E.length < 20000) {
+      if (k.sndBoost) { E.push([t, i, "b", k.sndBoost]); }
+      if (k.sndHop) { E.push([t, i, "h"]); }
+      if (k.sndHit) { E.push([t, i, "x", k.sndHit, k.sndHitV || 1]); }
+      else if (k.sndLand) { E.push([t, i, "d", k.sndLand]); }
+      if (k.trickShine > 0.5 && (k.trickN || 1) !== m.n) { m.n = k.trickN || 1; E.push([t, i, "t", m.n]); }
+      if (!(k.trickShine > 0) && !k.tricked) { m.n = 0; }
+      if ((k.coins || 0) > m.c) { E.push([t, i, "c", k.coins]); }
+      var lp = rc.lapOf(k);
+      if (lp > m.l && lp > 1) { E.push([t, i, "l", lp]); }
+      m.l = lp;
+    }
+    m.c = k.coins || 0;
+    if (k.player < 0 || k.remote) { k.sndBoost = null; k.sndHop = false; k.sndHit = null; k.sndLand = false; }
+  });
+}
 function recFrame(rc) {
   var R = rc.rpRec || (rc.rpRec = { frames: [], last: [], n: 0 });
+  if (rc.state === "race" || rc.state === "finish") { recKartSounds(rc); }
   if (R.frames.length >= REC_MAX || rc.paused) { return; }
   if ((R.n++) % REC_EVERY) { return; }
   var full = R.frames.length % REC_KEY === 0, fr = { t: rc.t, K: {} };
@@ -16252,9 +16282,23 @@ Game.prototype.replayOpen = function () {
   this.replaySeek(this.rp.fr[0].t);
   this.rp.back = this.state;
   if (typeof hazReady === "function") { hazReady(pr); }        // the track's hazards (they move by the race clock, so they replay too)
-  this.rp.snd = rc.rpSnd || []; this.rp.si = 0;                           // where DONE goes back to (results, what next, the cup's end)
+  this.rp.snd = rc.rpSnd || []; this.rp.si = 0; this.rp.kev = rc.rpKev || []; this.rp.ki = 0;                           // where DONE goes back to (results, what next, the cup's end)
   this.race = pr; this.state = "replay";
 };
+function replayKartSound(e) {
+  var a = e[3];
+  if (e[2] === "b") {
+    var bw = { item: [1, 1], orange: [0.8, 1.05], start: [0.9, 1], pad: [0.7, 1.05], blue: [0.55, 1.15] }[a] || [0.8, 1];
+    Sfx.play("whoosh", { vol: bw[0], rate: bw[1] });
+  } else if (e[2] === "h") { Sfx.play("hop"); }
+  else if (e[2] === "x") {
+    if (a === "metal") { Sfx.play("metal", { vol: e[4] }); }
+    else { Sfx.play("impact", { vol: e[4] }); if (a === "tree") { Sfx.play("leaves", { vol: 0.6 + 0.4 * e[4], delay: 0.03 }); } }
+  } else if (e[2] === "d") { Sfx.play("thud", a === "hop" ? { vol: 0.6, rate: 1.1 } : {}); }
+  else if (e[2] === "t") { Sfx.chime(a); }
+  else if (e[2] === "c") { Sfx.coin(a); }
+  else if (e[2] === "l") { Sfx.lapSound(a === LAPS); }
+}
 Game.prototype.replayApply = function (fr) {          // one recorded moment onto the replay's karts
   var P = this.rp, pr = P.rc;
   NET_RACE.forEach(function (f) { if (fr[f] !== undefined) { pr[f] = fr[f]; } });
@@ -16263,7 +16307,12 @@ Game.prototype.replayApply = function (fr) {          // one recorded moment ont
     for (var f in d) { k[f] = d[f]; }
   }
   NET_LISTS.forEach(function (n) { pr[n] = fr[n] ? pr.netDec(fr[n]) : []; });
-  if (fr.B) { for (var b = 0; b < pr.boxes.length; b++) { pr.boxes[b][2] = fr.B.charAt(b) === "1" ? 0.5 : 0; } }
+  if (fr.B) {                                        // boxes: smashed just now = the full shatter (then it counts down)
+    for (var b = 0; b < pr.boxes.length; b++) {
+      var tk0 = fr.B.charAt(b) === "1", bb = pr.boxes[b];
+      if (!tk0) { bb[2] = 0; } else if (!(bb[2] > 0)) { bb[2] = P.seeking ? 0.01 : BOX_T; }
+    }
+  }
   if (fr.C) { for (var c = 0; c < pr.coinList.length; c++) { pr.coinList[c][2] = fr.C.charAt(c) === "1" ? 1 : 0; } }
   if (fr.R) { pr.ranked = fr.R.map(function (j) { return pr.karts[j]; }).filter(Boolean); }
 };
@@ -16279,10 +16328,14 @@ Game.prototype.replaySeek = function (t) {            // jump: back to the full 
   });
   for (var rf in P.baseR) { pr[rf] = P.baseR[rf]; }
   P.i = i - 1;
+  pr.boxes.forEach(function (bb) { bb[2] = 0; });
+  P.seeking = true;
   while (P.i + 1 < F.length && F[P.i + 1].t <= t) { P.i++; this.replayApply(F[P.i]); }
+  P.seeking = false;
   P.t = t;
   P.sJump = true;
   P.si = 0; while (P.snd && P.si < P.snd.length && P.snd[P.si][0] <= t) { P.si++; }
+  P.ki = 0; while (P.kev && P.ki < P.kev.length && P.kev[P.ki][0] <= t) { P.ki++; }
 };
 Game.prototype.replayStep = function (dt, m) {
   var P = this.rp, F = P.fr, pr = P.rc;
@@ -16292,6 +16345,7 @@ Game.prototype.replayStep = function (dt, m) {
   if (m.up) { this.replaySpeed(1); } if (m.down) { this.replaySpeed(-1); }
   if (m.confirm || m.pause) { P.paused = !P.paused; }
   if (!P.paused) {
+    pr.boxes.forEach(function (bb) { if (bb[2] > 0.01) { bb[2] = Math.max(0.01, bb[2] - dt * P.speed); } });
     P.t += dt * P.speed;
     if (P.t > F[F.length - 1].t) { P.t = F[F.length - 1].t; P.paused = true; P.ended = true; }
     while (P.i + 1 < F.length && F[P.i + 1].t <= P.t) { P.i++; this.replayApply(F[P.i]); }
@@ -16314,13 +16368,12 @@ Game.prototype.replayStep = function (dt, m) {
   // the camera: follows whoever you've picked
   var tk = pr.karts[P.cam] || pr.karts[0];
   pr.all = [tk]; pr.humans = [tk]; pr.listener = tk;
-  // the watched kart's own sounds: coins, laps
-  if (P.sk !== tk || P.paused || P.sJump) { P.sk = tk; P.sCoins = tk.coins; P.sLap = pr.lapOf(tk); P.sJump = false; }
-  else {
-    if (tk.coins > P.sCoins) { Sfx.coin(tk.coins); }
-    var lpN = pr.lapOf(tk);
-    if (lpN > P.sLap && lpN > 1) { Sfx.lapSound(lpN === LAPS); }
-    P.sCoins = tk.coins; P.sLap = lpN;
+  // the watched kart's own sounds (boosts, hops, bumps, tricks, coins, laps), from the recording
+  if (!P.paused && P.kev) {
+    while (P.ki < P.kev.length && P.kev[P.ki][0] <= P.t) {
+      var ke = P.kev[P.ki++];
+      if (ke[1] === P.cam && P.t - ke[0] < 0.5) { replayKartSound(ke); }
+    }
   }
   if (!P.paused && P.snd) {                             // the race's sounds, as the replay reaches them
     var played = 0;
