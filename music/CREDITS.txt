@@ -1,6 +1,9 @@
 Pixel Kart GP - track music
-All songs are CC0 (public domain) from OpenGameArt.org. No credit is required,
-but here it is anyway - thank you!
+Pixel Kart GP (c) 2026 NateDrew. All rights reserved - see LICENSE.
+
+The track songs below are not NateDrew's: they were written by these composers,
+who released them to the public domain (CC0) on OpenGameArt.org. No credit is
+required, but here it is anyway - thank you!
 
 Meadow Ring   - Pure Raceway (+ Climax)            - MintoDog
 Frost Peak    - Lost in the Snow Wave              - hatmix
