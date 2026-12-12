@@ -183,7 +183,7 @@ body.editing #sys { display: none; }
 var ORBIT_R = 6.5;                                      // how far the triple orbs circle out from their kart
 var GHOST_SNATCH = 1.6, GHOST_CARRY = 1.1;   // ghost item: the snatch (victim) and carrying it home (thief)
 var INK_WARN = 0.9, INK_T = 8, INK_SLIDE = 1.2;       // squid ink: the warning swoop, then how long it covers
-var BUILD = 435;                                       // version number: online players must match
+var BUILD = 449;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -988,7 +988,7 @@ THEMES.push(
               ["penguins", 0.66, 5.4, 3], ["penguins", 0.8, 6.4, 4]],
     groundA: [232, 240, 252], groundB: [212, 224, 244], road: [96, 104, 130], edge: [240, 248, 255], kerbA: [60, 120, 230], kerbB: [240, 248, 255],
     skyTop: [100, 150, 220], skyLow: [220, 234, 252], far: [160, 176, 214], cap: [250, 252, 255], near: [130, 160, 200] },
-  { name: "COLOR ROAD", scenery: "starbit", map: 1320, voidAll: true, voidStyle: "sky", space: true, stars: true, rainbow: true, racingKerbs: false,
+  { name: "COLOR ROAD", scenery: "starbit", map: 1320, voidAll: true, voidStyle: "space", flatVoid: true, skyboxVoid: "space", skyboxSky: true, edgeThick: 3, edgeCols: [[236, 232, 255], [118, 70, 188], [70, 36, 122]], space: true, stars: true, rainbow: true, racingKerbs: false,
     pts: [[154,105],[268,115],[318,186],[333,262],[373,322],[497,337],[561,262],[559,169],[629,111],[696,106],[834,114],[934,105],[992,186],[1003,274],[1060,311],[1152,331],[1206,394],[1203,486],[1214,608],[1213,719],[1132,763],[1029,781],[1002,839],[998,923],[947,1001],[799,995],[719,976],[622,981],[538,1044],[565,1146],[496,1207],[415,1197],[326,1154],[335,1033],[286,989],[151,991],[110,898],[125,837],[162,763],[271,768],[329,695],[342,612],[251,536],[183,545],[120,482],[120,400],[105,259],[116,175]],
     ramps: [0.183, 0.36, 0.944], gaps: [[0.186, 0.195], [0.363, 0.372], [0.947, 0.956]],
     pads: [[0.3, 0], [0.55, 0], [0.86, 0]],
@@ -1376,7 +1376,7 @@ THEMES.push({ name: "FROST FIELDS", scenery: "snowpine", map: 1320, terrain: "sn
 // jump pads (speed strips first); a wide platform with a hole down the middle; bites out of the edge, each with a
 // pad to hop it; a narrow neck; low ramp bars to hop; and a narrow board bridge that skips the U-turn.
 var TIMBER_IDX = THEMES.length;
-THEMES.push({ name: "PHANTOM PIER", scenery: "ghost", map: 1320, voidAll: true, voidStyle: "haunt", planks: true, plankAlong: true, rails: true, sharp: true, stars: true,
+THEMES.push({ name: "PHANTOM PIER", scenery: "ghost", map: 1320, voidAll: true, voidStyle: "haunt", flatVoid: true, skyboxVoid: "haunt", edgeThick: 5, planks: true, plankAlong: true, rails: true, sharp: true, stars: true,
   // laid out from the reference map's run of sections and turns (my proportions, an extra jog on the right-hand run)
   pts: [[101, 419], [101, 157], [157, 100], [1037, 100], [1062, 132], [1062, 200], [981, 281], [981, 647], [1071, 736], [1161, 736], [1211, 786], [1211, 864], [1180, 895], [1180, 969], [1211, 1000], [1186, 1062], [1138, 1062], [616, 541], [591, 516], [591, 442], [560, 414], [448, 414], [420, 442], [417, 727], [498, 808], [507, 950], [442, 1025], [386, 1081], [169, 1081], [101, 1012]],
   // the top: floating sections - speed strips, then the section just ends on a flat jump pad; a gap; land, again
@@ -1392,7 +1392,7 @@ THEMES.push({ name: "PHANTOM PIER", scenery: "ghost", map: 1320, voidAll: true, 
   // the low beige ledge: only where the reference has it
   railOn: [[0.001, 0.0107, -1], [0.0316, 0.0892, -1], [0.1116, 0.1466, -1], [0.1687, 0.309, -1], [0.3265, 0.6967, -1], [0.707, 0.9036, -1], [0.9152, 0.923, -1], [0.9552, 0.9795, -1], [0.9981, 0.999, -1], [0.0097, 0.0892, 1], [0.1116, 0.1466, 1], [0.1687, 0.309, 1], [0.3265, 0.425, 1], [0.4876, 0.5612, 1], [0.5831, 0.8997, 1], [0.9279, 0.9493, 1], [0.9649, 0.9698, 1], [0.9815, 0.9903, 1]],
   // the narrow board bridge: straight on from the long diagonal, across the bottom of the U-turn
-  cuts: [{ pts: [[616, 541], [417, 541]], w: 8, grate: true, wood: true }],
+  cuts: [{ pts: [[616, 541], [417, 541]], w: 10.5, grate: true, wood: true }],
   pads: [[0.1312, -14.3], [0.1882, 19.1]],
   boxes: [0.1285, 0.3428, 0.4819, 0.6943],
   plankCol: [92, 96, 66], railCol: [[214, 198, 150], [186, 170, 126], [230, 216, 172], [244, 234, 200]], railPost: [170, 150, 110],
@@ -1646,6 +1646,58 @@ function voxTop(V) {                  // is each voxel's top face visible?
   return out;
 }
 var KART_TOP = voxTop(KART_VOXELS);
+// TRYING OUT (Blaze): a finer kart for the double-resolution frames (blocks a quarter of a pixel), built the way
+// the old 16-bit racers' rotating karts read: a big driver (about half the height), big round tyres with gold hubs,
+// a low wide kart, a chrome engine and pipes at the back, a gold front bumper, a steering wheel with white gloves on it
+var KART_HD_VOXELS = (function () {
+  var v = [], st = 0.25, x, y, z;
+  function put(x, y, z, c) { v.push([x, y, z, c]); }
+  function box(x0, x1, y0, y1, z0, z1, c) { for (x = x0; x <= x1 + 1e-6; x += st) { for (y = y0; y <= y1 + 1e-6; y += st) { for (z = z0; z <= z1 + 1e-6; z += st) { put(x, y, z, c); } } } }
+  function ball(cx, cy, cz, rx, ry, rz, fn) {
+    for (x = cx - rx; x <= cx + rx; x += st) { for (y = cy - ry; y <= cy + ry; y += st) { for (z = cz - rz; z <= cz + rz; z += st) {
+      var dx = (x - cx) / rx, dy = (y - cy) / ry, dz = (z - cz) / rz, d = dx * dx + dy * dy + dz * dz;
+      if (d <= 1 && d > 0.55) { var c = fn(x, y, z, dx, dy, dz); if (c) { put(x, y, z, c); } }   // (a shell: the inside never shows)
+    } } }
+  }
+  function wheel(cx, y0, y1, r, outer) {                 // a tyre round the y axis, a gold hub on the outside face
+    for (x = cx - r; x <= cx + r; x += st) { for (z = 0; z <= 2 * r; z += st) {
+      var dx = x - cx, dz = z - r, d = Math.hypot(dx, dz); if (d > r) { continue; }
+      for (y = y0; y <= y1 + 1e-6; y += st) {
+        var face = Math.abs(y - outer) < st * 0.6, edge = d > r - st * 1.6;
+        if (!edge && !face && Math.abs(y - (y0 + y1) / 2) > st) { continue; }
+        put(x, y, z, face && d < r * 0.45 ? "A" : face && d < r * 0.55 ? "F" : "K");
+      }
+    } }
+  }
+  for (var sd = -1; sd <= 1; sd += 2) {
+    wheel(-5.2, sd > 0 ? 4.6 : -7.2, sd > 0 ? 7.2 : -4.6, 2.5, sd * 7.2);    // rear: big
+    wheel(4.6, sd > 0 ? 4.0 : -6.0, sd > 0 ? 6.0 : -4.0, 1.9, sd * 6.0);     // front: smaller
+    box(-3.5, 2.5, sd > 0 ? 3.0 : -4.2, sd > 0 ? 4.2 : -3.0, 1.0, 2.4, "B");     // side pods
+    box(-8.2, -7.4, sd > 0 ? 1.6 : -2.4, sd > 0 ? 2.4 : -1.6, 2.6, 3.4, "T");    // exhaust pipes
+    box(-8.6, -8.2, sd > 0 ? 1.6 : -2.4, sd > 0 ? 2.4 : -1.6, 2.6, 3.4, "U");    //  (their dark ends)
+    box(-1.0, 1.8, sd > 0 ? 1.4 : -2.2, sd > 0 ? 2.2 : -1.4, 3.4, 4.2, "D");    // arms
+    box(1.6, 2.4, sd > 0 ? 0.9 : -1.7, sd > 0 ? 1.7 : -0.9, 3.6, 4.6, "X");     // gloves on the wheel
+  }
+  box(-6.5, 6.5, -3.2, 3.2, 0.6, 1.0, "D");      // floor pan
+  box(2.5, 7.2, -2.2, 2.2, 1.0, 2.2, "B");       // nose
+  box(5.5, 7.0, -1.6, 1.6, 2.2, 2.6, "B");       //  (its top)
+  box(7.4, 8.0, -3.8, 3.8, 0.6, 1.2, "A");       // gold front bumper
+  box(7.0, 7.3, -0.8, 0.8, 1.4, 2.2, "X");       // number plate
+  box(-7.6, -5.6, -2.8, 2.8, 1.0, 3.2, "G");     // the engine (grey metal; the pipes are the bright chrome)
+  box(-7.2, -6.0, -2.0, 2.0, 3.2, 3.8, "U");     //  (its top)
+  box(-4.4, -3.0, -2.2, 2.2, 1.2, 5.0, "U");     // seat back
+  box(2.0, 2.4, -1.4, 1.4, 4.0, 4.4, "K");       // steering wheel
+  box(-2.8, -0.6, -1.9, 1.9, 2.2, 5.6, "D");     // body (driving suit)
+  box(-1.0, 2.0, -1.5, 1.5, 1.2, 2.2, "D");      // legs
+  // the head: a big helmet in the kart's colour, a white stripe over the top, a dark visor with a glint
+  ball(-1.4, 0, 8.0, 2.9, 2.7, 2.6, function (x, y, z, dx, dy, dz) {
+    if (dx > 0.35 && dz > -0.35 && dz < 0.42) { return dx > 0.55 && dz > 0.12 && dy < -0.15 && dy > -0.45 ? "X" : "V"; }
+    if (Math.abs(dy) < 0.2 && dz > 0.3) { return "S"; }
+    return "B";
+  });
+  return v;
+})();
+var KART_HD_TOP = voxTop(KART_HD_VOXELS);
 // the motorbike: two big wheels, a tank, a fork, and a rider tucked over it
 var BIKE_VOXELS = (function () {
   var v = [], x, y, z;
@@ -1901,7 +1953,7 @@ function shrinkBuggy(v) { return v.map(function (p) { return [(p[0] - 5.2) * 0.6
 var BUGGY_RAW = buggyVoxels(0), BUGGY2_RAW = buggyVoxels(1);
 var BUGGY_VOX = shrinkBuggy(BUGGY_RAW), BUGGY2_VOX = shrinkBuggy(BUGGY2_RAW);
 var ROADSTER_VOX = roadsterVoxels(false), ROADSTER_UP_VOX = roadsterVoxels(true);
-var MODELS = { kart: { vox: KART_VOXELS, top: KART_TOP },
+var MODELS = { kart: { vox: KART_VOXELS, top: KART_TOP }, kartHD: { vox: KART_HD_VOXELS, top: KART_HD_TOP, step: 0.25 },
                roadster: { vox: ROADSTER_VOX, top: voxTop(ROADSTER_VOX) },
                roadsterUp: { vox: ROADSTER_UP_VOX, top: voxTop(ROADSTER_UP_VOX) },
                buggy: { frames: 128, res: 2, vox: BUGGY_VOX, top: voxTop(BUGGY_RAW) },
@@ -1920,7 +1972,7 @@ function kartFramesStep(color, count, model) {
   var bld = kartBuild[key];
   // complex models (the horse) get more angles so turning looks smooth
   var nf = (MODELS[model] && MODELS[model].frames) || KART_FRAMES, all = nf * KART_LEANS.length;
-  if (!bld) { bld = kartBuild[key] = { pal: kartPalette(color), frames: [] }; bld.frames.n = nf; }
+  if (!bld) { bld = kartBuild[key] = { pal: kartPalette(color), frames: [] }; bld.frames.n = nf; if (HD_KARTS[color.join(",")]) { bld.pal.HD = true; } }
   for (var c = 0; c < count && bld.frames.length < all; c++) {
     var fi = bld.frames.length;
     bld.frames.push(renderKartFrame(bld.pal, fi % nf, KART_LEANS[Math.floor(fi / nf)], model, nf));
@@ -1959,7 +2011,83 @@ function leanShift(p, lean) {
   if (c === "W" && p[2] >= 2.5 && p[0] <= -1) { return [lean * 1.1 * (p[2] - 2.5) / 2.5, 0]; }   // torso
   return [0, 0];
 }
+// TRYING OUT (Blaze only for now): karts drawn at double resolution - each block filled in solid at 8x, shrunk to 2x
+// by the colour most of each pixel shows (so tyres, bumpers and the helmet keep their shape all the way round),
+// the wheels cut round, and each part shaded like pixel art (lit top-left edge, shadowed bottom-right)
+var HD_KARTS = { "224,48,40": 1 };
+function renderKartFrameHD(pal, f, lean, model, nf) {
+  var R = 2, Q = 4, thr = 0.4, cp = Math.cos(0.38), sp = Math.sin(0.38), outline = pk([18, 18, 28]), i;
+  var M = MODELS.kartHD, VOX = M.vox, TOP = M.top;
+  var SW = (M.bw || KSPR_W) * R, SH = (M.bh || KSPR_H) * R, SGX = (M.bw ? M.bw >> 1 : KGX) * R, SGY = (M.gy || KGY) * R;
+  var BW = SW * Q, BH = SH * Q, nB = BW * BH, VQ = R * Q * (M.step || 0.5) * 2.2;   // (each block a touch bigger than its spacing: no gaps between them at any angle)
+  var key = new Int16Array(nB).fill(-1), lit = new Float32Array(nB), zb = new Float32Array(nB).fill(-1e9);
+  var keys = [], kidx = {};
+  var th = f / (nf || KART_FRAMES) * TAU, ct = Math.cos(th), st = Math.sin(th);
+  if (!M._wheels) { M._wheels = { keep: new Uint8Array(VOX.length).fill(1), isT: new Uint8Array(VOX.length) }; }   // (this model's wheels are built round)
+  if (!M._wheels) {                                       // the wheels: tyre blocks by corner, each one's side view cut to an ellipse
+    var G = {};
+    VOX.forEach(function (v, vi) { if (v[3] === "K" && v[2] < 3.6) { var gk = (v[0] > 0 ? "f" : "r") + (v[1] > 0 ? "l" : "r"); (G[gk] = G[gk] || []).push(vi); } });
+    var keep = new Uint8Array(VOX.length).fill(1), isT = new Uint8Array(VOX.length);
+    for (var gk2 in G) {
+      var I = G[gk2], x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      I.forEach(function (vi) { var v = VOX[vi]; x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]); z0 = Math.min(z0, v[2]); z1 = Math.max(z1, v[2]); });
+      var mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, rx = (x1 - x0) / 2 + 0.5, rz = (z1 - z0) / 2 + 0.5;
+      I.forEach(function (vi) { var v = VOX[vi], ex = (v[0] - mx) / rx, ez = (v[2] - mz) / rz; isT[vi] = 1; if (ex * ex + ez * ez > 1.08) { keep[vi] = 0; } });
+    }
+    M._wheels = { keep: keep, isT: isT };
+  }
+  for (i = 0; i < VOX.length; i++) {
+    if (!M._wheels.keep[i]) { continue; }
+    var p = VOX[i];
+    if (lean && p[2] > 3.2 && p[0] > -4.6) { var lw = lean * Math.min(1, (p[2] - 3.2) / 4.5); p = [p[0], p[1] + lw * 1.8, p[2] - Math.abs(lw) * 0.3, p[3]]; }   // (the driver leans into the turn; the kart stays put)
+    var depth = p[0] * ct - p[1] * st, sx = p[0] * st + p[1] * ct, sy = -p[2] * cp - depth * sp, near = -depth * cp + p[2] * sp;
+    var cx = (SGX + sx * R) * Q, cy = (SGY + sy * R) * Q, x0b = Math.round(cx - VQ / 2), y0b = Math.round(cy - VQ / 2);
+    var L = (TOP[i] ? 1.15 : 0.95) * (1 - Math.max(0, depth) * 0.02), tyre = M._wheels.isT[i];
+    var ki = kidx[p[3]]; if (ki === undefined) { ki = kidx[p[3]] = keys.length; keys.push(p[3]); }
+    for (var yy = y0b; yy < y0b + VQ; yy++) {
+      if (yy < 0 || yy >= BH) { continue; }
+      for (var xx = x0b; xx < x0b + VQ; xx++) {
+        if (xx < 0 || xx >= BW) { continue; }
+        if (tyre) { var ddx = xx + 0.5 - cx, ddy = yy + 0.5 - cy; if (ddx * ddx + ddy * ddy > VQ * VQ * 0.36) { continue; } }   // (tyres: round)
+        var j = yy * BW + xx; if (near >= zb[j]) { zb[j] = near; key[j] = ki; lit[j] = L; }
+      }
+    }
+  }
+  var n = SW * SH, px = new Uint32Array(n), a = new Uint8Array(n), ok = new Int16Array(n).fill(-1), lv0 = new Float32Array(n), zo = new Float32Array(n);
+  var cnt = new Int32Array(keys.length), lsum = new Float32Array(keys.length);
+  for (var Y = 1; Y < SH - 1; Y++) {
+    for (var X = 1; X < SW - 1; X++) {
+      cnt.fill(0); lsum.fill(0); var cov = 0;
+      for (var qy = 0; qy < Q; qy++) { for (var qx = 0; qx < Q; qx++) { var j2 = (Y * Q + qy) * BW + X * Q + qx; if (key[j2] >= 0) { cov++; cnt[key[j2]]++; lsum[key[j2]] += lit[j2]; } } }
+      if (cov < thr * Q * Q) { continue; }
+      var best = 0; for (var k = 1; k < keys.length; k++) { if (cnt[k] > cnt[best]) { best = k; } }
+      var q0 = Y * SW + X; ok[q0] = best; lv0[q0] = lsum[best] / cnt[best]; a[q0] = 1;
+      var zsum = 0, zn = 0; for (var qy2 = 0; qy2 < Q; qy2++) { for (var qx2 = 0; qx2 < Q; qx2++) { var j3 = (Y * Q + qy2) * BW + X * Q + qx2; if (key[j3] === best) { zsum += zb[j3]; zn++; } } } zo[q0] = zsum / zn;
+    }
+  }
+  for (var Y3 = 1; Y3 < SH - 1; Y3++) {
+    for (var X3 = 1; X3 < SW - 1; X3++) {
+      var q3 = Y3 * SW + X3, kk = ok[q3]; if (kk < 0) { continue; }
+      var dr = ok[q3 + 1] !== kk || ok[q3 + SW] !== kk, ul = ok[q3 - 1] !== kk || ok[q3 - SW] !== kk, dr2 = ok[q3 + SW + 1] !== kk;
+      var m = dr && !ul ? 0.74 : ul && !dr ? 1.14 : dr2 ? 0.88 : 1;
+      if (keys[kk] === "K") { m = dr ? 0.85 : 1; }
+      // a dark line where one part sits in front of another (the farther one gets the line): parts stay apart at every angle
+      var nbz = [q3 - 1, q3 + 1, q3 - SW, q3 + SW], ln = false;
+      for (var nb2 = 0; nb2 < 4 && !ln; nb2++) { var o2 = nbz[nb2]; if (ok[o2] >= 0 && ok[o2] !== kk && zo[o2] - zo[q3] > 1.1) { ln = true; } }
+      px[q3] = ln ? pk(shade(pal[keys[kk]], 0.38)) : pk(shade(pal[keys[kk]], lv0[q3] * m));
+    }
+  }
+  var a2 = a.slice();
+  for (var y = 0; y < SH; y++) {
+    for (var x = 0; x < SW; x++) {
+      var k2 = y * SW + x; if (a[k2]) { continue; }
+      if ((x > 0 && a[k2 - 1]) || (x < SW - 1 && a[k2 + 1]) || (y > 0 && a[k2 - SW]) || (y < SH - 1 && a[k2 + SW])) { px[k2] = outline; a2[k2] = 1; }
+    }
+  }
+  return { w: SW, h: SH, px: px, a: a2, s: R, tread: null, pal: pal };
+}
 function renderKartFrame(pal, f, lean, model, nf, rot) {
+  if (!rot && (!model || model === "kart") && pal && pal.HD) { return renderKartFrameHD(pal, f, lean, model, nf); }
   var cp = Math.cos(0.38), sp = Math.sin(0.38), outline = pk([18, 18, 28]), i;
   var M = MODELS[model] || MODELS.kart, VOX = M.vox, TOP = M.top;
   // res: pixels per sprite pixel. 2 = an "upscaled" model drawn at double detail
@@ -4365,7 +4493,7 @@ Track.prototype.build = function () {
     this.landDist = CLIFF_LOOK[th.voidStyle] && !th.flatVoid ? landDistance(this.kind) : null;
     // boardwalks stand on stilts: a post each side every few metres
     this.stilts = null;
-    if (th.planks || th.plankRanges) {
+    if ((th.planks || th.plankRanges) && !th.flatVoid) {   // (a flat void: no posts, nothing is drawn under the deck)
       this.stilts = new Uint8Array(MAP * MAP);
       for (i = 0; i < N; i += 4) {
         if (this.gaps && inRanges(i / N, this.gaps)) { continue; }
@@ -4421,6 +4549,7 @@ Track.prototype.build = function () {
     }
     if (th.decks) { this.railSegs = this.railSegs.concat(this.deckRails()); }   // (the wide decks' own rails)
     if (th.sharp) { this.railSegs = joinRailEnds(this.railSegs, 7); }       // (where two rails nearly meet - a deck's rail and the road's - close the little gap)
+    if (th.sharp) { this.matchRailWalls(); }                                 // (what you bump into = the rail you can see)
     this.boundSegs = [];
     if (this.boundB) {                        // the boundary fence: along the grid edges (8-unit pieces, sorted one by one)
       var GF = this.gridFence(), selfS = this;
@@ -5016,6 +5145,47 @@ Track.prototype.paintDecks = function () {
 // outside they jump apart and the rail cuts a straight line across the edge. So: each unbroken run of rail as one
 // line of points, the outside of a corner filled in as a round arc (the painted edge is round there too), and any
 // bit where the line crosses itself cut out (the inside of a corner: the two straight bits just meet).
+// sharp-cornered tracks: the rails drawn and the walls the karts hit are worked out separately, and at the corners,
+// the bridge and the gap ends they disagreed - a wall with no rail (an invisible wall) or a rail you drove through.
+// Make them agree: rails with no wall under them go, then any wall with no rail beside it goes.
+Track.prototype.matchRailWalls = function () {
+  var K = this.kind, T = this.tex, th = this.theme, self = this, i;
+  var wallNear = function (x, y, r) {
+    for (var oy = -r; oy <= r; oy++) { for (var ox = -r; ox <= r; ox++) {
+      var qx = Math.round(x) + ox, qy = Math.round(y) + oy;
+      if (qx >= 0 && qy >= 0 && qx < MAP && qy < MAP && K[qy * MAP + qx] === K_WALL) { return true; }
+    } }
+    return false;
+  };
+  this.railSegs = this.railSegs.filter(function (g) { return wallNear((g[0] + g[2]) / 2, (g[1] + g[3]) / 2, 3); });
+  var ky = function (x, y) { return Math.round(x * 20) + "," + Math.round(y * 20); }, ends = {};
+  this.railSegs.forEach(function (g) { ends[ky(g[0], g[1])] = (ends[ky(g[0], g[1])] || 0) + 1; ends[ky(g[2], g[3])] = (ends[ky(g[2], g[3])] || 0) + 1; });
+  this.railSegs = this.railSegs.filter(function (g) { return ends[ky(g[0], g[1])] > 1 || ends[ky(g[2], g[3])] > 1; });   // (no lone stubs left over)
+  // which wall cells really sit by a rail: within the band's width of one, and never past where a rail stops
+  // (rounding off the rail's ends left a few units of wall standing past them - you hit it before the rail)
+  var segs = this.railSegs, loose = {}, B = 8, nb = Math.ceil(MAP / B), bucket = [];
+  segs.forEach(function (g) { var a0 = ky(g[0], g[1]), a1 = ky(g[2], g[3]); loose[a0] = (loose[a0] || 0) + 1; loose[a1] = (loose[a1] || 0) + 1; });
+  segs.forEach(function (g, si) {
+    var x0 = Math.max(0, Math.floor((Math.min(g[0], g[2]) - 5) / B)), x1 = Math.min(nb - 1, Math.floor((Math.max(g[0], g[2]) + 5) / B));
+    var y0 = Math.max(0, Math.floor((Math.min(g[1], g[3]) - 5) / B)), y1 = Math.min(nb - 1, Math.floor((Math.max(g[1], g[3]) + 5) / B));
+    for (var by = y0; by <= y1; by++) { for (var bx = x0; bx <= x1; bx++) { (bucket[by * nb + bx] = bucket[by * nb + bx] || []).push(si); } }
+  });
+  var near = new Uint8Array(MAP * MAP);
+  for (i = 0; i < MAP * MAP; i++) {
+    if (K[i] !== K_WALL) { continue; }
+    var cx = i % MAP + 0.5, cy = ((i / MAP) | 0) + 0.5, L = bucket[((cy / B) | 0) * nb + ((cx / B) | 0)] || [];
+    for (var q = 0; q < L.length; q++) {
+      var g = segs[L[q]], dx = g[2] - g[0], dy = g[3] - g[1], l2 = dx * dx + dy * dy || 1, t = ((cx - g[0]) * dx + (cy - g[1]) * dy) / l2;
+      if (t < 0 && loose[ky(g[0], g[1])] < 2) { continue; }            // past a rail's loose end: no wall there
+      if (t > 1 && loose[ky(g[2], g[3])] < 2) { continue; }
+      t = Math.max(0, Math.min(1, t));
+      if (Math.hypot(cx - g[0] - dx * t, cy - g[1] - dy * t) < 3.6) { near[i] = 1; break; }
+    }
+  }
+  for (i = 0; i < MAP * MAP; i++) {
+    if (K[i] === K_WALL && !near[i]) { K[i] = K_VOID; T[i] = pk(voidColor(th.voidStyle, i % MAP, (i / MAP) | 0, 99)); }
+  }
+};
 // two rails that stop just short of each other (a corner where one ends and the next begins): join them up
 function joinRailEnds(segs, maxD) {
   var key = function (x, y) { return Math.round(x * 20) + "," + Math.round(y * 20); };
@@ -5152,11 +5322,26 @@ Track.prototype.paintGrates = function () {
         if (kd === K_ROAD && this.dist[idx] < ROAD_R) { continue; }
         var along2 = (x - A0[0]) * ux + (y - A0[1]) * uy, bar = (((along2 % 2.4) + 2.4) % 2.4) < 1.2;
         this.kind[idx] = K_ROAD; this.terr[idx] = 0;
-        if (C.wood) {                                            // weathered boards laid across, two dark beams along under them
-          var bd2 = (((along2 % 4.2) + 4.2) % 4.2), beam = Math.abs(Math.abs(sd2) - C.w * 0.55) < 0.8 && false;
-          var acb = (x + 0.5 - A0[0]) * -uy + (y + 0.5 - A0[1]) * ux;
-          this.tex[idx] = pk(Math.abs(Math.abs(acb) - C.w * 0.6) < 0.9 ? [54, 46, 40] : bd2 < 0.9 ? [40, 36, 32] : ((Math.floor(along2 / 4.2) * 7) % 3 ? [196, 186, 160] : [178, 168, 142]));
-          if (bd2 < 0.9 && ghash(Math.floor(along2 / 4.2), 3) < 0.3) { this.kind[idx] = K_ROAD; }
+        if (C.wood) {
+          // a rickety plank bridge: separate boards laid across with dark gaps between (you see down through them),
+          // each board its own length so the ends are ragged, two thin dark beams along underneath showing in the gaps
+          // and past the board ends. No edge, no rail. (The gaps are only a look: you can't fall through them.)
+          if (!this.noEdge) { this.noEdge = new Uint8Array(MAP * MAP); }
+          this.noEdge[idx] = 1;
+          var acb = (x + 0.5 - A0[0]) * -uy + (y + 0.5 - A0[1]) * ux, pn = Math.floor(along2 / 4.2), pf = along2 - pn * 4.2;
+          var endL = C.w * (0.8 + 0.2 * ghash(pn, 11)), endR = C.w * (0.8 + 0.2 * ghash(pn, 23)), onPlank = acb < 0 ? -acb < endL : acb < endR;
+          var beamB = Math.abs(Math.abs(acb) - C.w * 0.6) < 0.8;
+          if (onPlank && pf >= 1.0) {                                 // a board: its own weathered shade, one grain line along it
+            var sh = 0.82 + ghash(pn, 5) * 0.3, gr = Math.abs(pf - (1.9 + ghash(pn, 7) * 1.4)) < 0.45;
+            var bc = [150 * sh, 138 * sh, 112 * sh];
+            this.tex[idx] = pk(gr ? [bc[0] * 0.8, bc[1] * 0.8, bc[2] * 0.8] : bc);
+          } else if (beamB) {
+            this.tex[idx] = pk([46, 38, 32]);                          // a beam underneath
+          } else if (onPlank) {
+            this.tex[idx] = pk([10, 8, 14]);                           // the gap between two boards
+          } else {
+            this.kind[idx] = K_VOID; this.tex[idx] = pk(voidColor(this.theme.voidStyle, x, y, 99)); this.noEdge[idx] = 0;   // past a board's end: nothing there
+          }
         } else {
           this.tex[idx] = pk(sd2 > C.w - 1.3 ? [120, 124, 134] : bar ? [176, 180, 190] : [92, 96, 108]);
         }
@@ -6311,7 +6496,8 @@ Kart.prototype.update = function (dt, c, race) {
   //  - your tail swinging into it on a drift: the drift's over (with a bump)
   //  No knockback: the wall just stops you going through it.
   if (this.z < 10 && this.fall <= 0 && !(this.jet > 0)) {
-    var sz = this.cls.size, RX = 7 * sz, RY = 4.6 * sz, chh = Math.cos(this.heading), shh = Math.sin(this.heading);
+    var sz = this.cls.size, RX = 4.6 * sz, RY = 3.4 * sz,   // (the size of the kart as drawn: a bigger body stopped you short of the rail you could see)
+        chh = Math.cos(this.heading), shh = Math.sin(this.heading);
     var front = 0, rear = 0, side = 0, wk;
     for (wk = 0; wk < 10; wk++) {
       var wa = wk * TAU / 10, lx = Math.cos(wa) * RX, ly = Math.sin(wa) * RY;
@@ -7101,7 +7287,7 @@ function aiBattle(k, race, dt) {
 // is the kart's body (an oval round it, a bit longer than wide; grow = extra
 // margin) clear of walls if it stood at (px, py)?
 Kart.prototype.bodyFree = function (tr, px, py, grow) {
-  var sz = this.cls.size, RX = 7 * sz + grow, RY = 4.6 * sz + grow, c = Math.cos(this.heading), s = Math.sin(this.heading);
+  var sz = this.cls.size, RX = 4.6 * sz + grow, RY = 3.4 * sz + grow, c = Math.cos(this.heading), s = Math.sin(this.heading);   // (same body as the wall hits: the kart as drawn)
   for (var q = 0; q < 10; q++) {
     var a = q * TAU / 10, lx = Math.cos(a) * RX, ly = Math.sin(a) * RY;
     if (tr.surface(px + c * lx - s * ly, py + s * lx + c * ly) === K_WALL) { return false; }
@@ -8938,6 +9124,55 @@ Renderer.prototype.viewData = function (vp) {   // per-view lookup tables
 };
 var CAM_LIFTED = false;                  // (set while drawing a view whose camera is lifted over a wall)
 var VOID_LITE = false;
+var SKYBOX_COL = null, EDGE_N = null, EDGE_T = null;
+// the skybox is a flat picture, the GBA way: turning slides it sideways (every column the same speed, at the
+// same rate as the mountains on other tracks - no bending), and going up in a jump slides it down a little
+function skyboxCols(SB, vp, ang) {
+  if (!SKYBOX_COL || SKYBOX_COL.length < FBW) { SKYBOX_COL = new Int32Array(FBW); }
+  var k = SB.w / (2 * Math.PI * vp.focal), o = ang * vp.focal - vp.w / 2;
+  for (var x = 0; x < vp.w; x++) { SKYBOX_COL[x] = ((Math.floor((o + x) * k) % SB.w) + SB.w) % SB.w; }
+  return SKYBOX_COL;
+}
+function skyboxShift() { return Math.max(0, Math.min(24, Math.round((CAM_H - 18) * 0.5))); }
+// rows of the picture, counted down from the horizon (0 = just under it; -1 = just above it)
+function skyboxRow(SB, v) { return v >= 0 ? Math.min(v, SB.h - 1) : SB.pxUp ? SB.h + Math.min(-v - 1, SB.h - 1) : 0; }
+// the picture under the edge, all the way round (built once per track): [style] haunt = black with a few dim
+// stars and a faint mist near the horizon; space = the galaxy (stars and purple / blue gas clouds)
+Renderer.prototype.edgeCols = function (th) {           // the deck side's colours: [lip, face, lower face]
+  if (!this._edc) { var E = th.edgeCols || [[150, 128, 96], [92, 74, 54], [56, 44, 32]]; this._edc = [pk(E[0]), pk(E[1]), pk(E[2])]; }
+  return this._edc;
+};
+Renderer.prototype.skyboxFor = function (th) {
+  if (this._sbx && this._sbx.name === th.name) { return this._sbx; }
+  var W = 1024, H = 200, px = new Int32Array(W * H * (th.skyboxSky ? 2 : 1)), low = th.skyLow || [20, 16, 30], x, y;
+  var wrapN = function (xx, yy, sc) { var t = xx / W; return gn(xx + W, yy, sc) * (1 - t) + gn(xx, yy, sc) * t; };   // (noise that joins up all the way round)
+  for (var yy = 0; yy < H * (th.skyboxSky ? 2 : 1); yy++) {
+    y = !th.skyboxSky ? yy : yy < H ? 500 + yy : 499 - (yy - H);   // (all the way round: one picture running on up past the horizon, so the halves meet)
+    var haze = th.skyboxSky ? 0 : Math.max(0, 1 - y / 14);                    // into the horizon's colour just under the edge of the world
+    for (x = 0; x < W; x++) {
+      var col, h = ghash(x, y), dq = BAYER4[(y & 3) * 4 + (x & 3)] / 16;
+      if (th.skyboxVoid === "space") {
+        if (h < 0.004) { col = [255, 255, 255]; } else if (h < 0.008) { col = [190, 210, 255]; } else if (h < 0.010) { col = [255, 210, 160]; }
+        else {
+          var nb = wrapN(x, y * 2, 70) + (dq - 0.5) * 0.08, band = Math.sin(x / W * Math.PI * 4 + 1.3) * 0.08;   // gas clouds, a little brighter in two broad streaks
+          nb += band;
+          col = nb > 0.68 ? [96, 40, 132] : nb > 0.62 ? [70, 24, 96] : nb > 0.56 ? [44, 14, 70] : nb < 0.34 ? [12, 30, 74] : nb < 0.39 ? [10, 18, 48] : [8, 4, 22];
+        }
+      } else {                                             // the black pit under the pier
+        col = h < 0.0025 ? [70, 62, 92] : h < 0.004 ? [44, 40, 60] : [8, 6, 12];
+        var mist = wrapN(x, y * 3, 90);
+        if (y < 40 && mist + (dq - 0.5) * 0.1 > 0.62 - (40 - y) / 200) { col = [18, 14, 26]; }
+      }
+      if (haze > 0) {                                      // into the horizon colour in three flat steps (no dither: it crawled)
+        var hs = haze > 0.66 ? 0.75 : haze > 0.33 ? 0.5 : 0.25;
+        col = [col[0] + (low[0] - col[0]) * hs, col[1] + (low[1] - col[1]) * hs, col[2] + (low[2] - col[2]) * hs];
+      }
+      px[yy * W + x] = pk(col);
+    }
+  }
+  this._sbx = { name: th.name, w: W, h: H, px: px, pxUp: !!th.skyboxSky };
+  return this._sbx;
+};
 var DBG_FULL_VOID = false;                // (testing: never use the lite void)
 Renderer.prototype.world = function (vp, cx, cy, ang, race, t) {
   this.race = race; this.zapQ = null;
@@ -8949,7 +9184,13 @@ Renderer.prototype.world = function (vp, cx, cy, ang, race, t) {
   // sky and parallax mountains (scaled to the view)
   var Pf = this.far.length, Pn = this.nearP.length, fs = vp.focal / 120;
   var shF = (ang * 120) | 0, shN = (ang * 120 * 1.3) | 0, hz = vp.horizon;
-  if (CAM_LIFTED) {                               // camera lifted up over a wall, looking down: just sky above
+  if (this.theme.skyboxSky) {                     // all space, no horizon: the skybox goes on up above too
+    var SBU = this.skyboxFor(this.theme), SBCU = skyboxCols(SBU, vp, ang), shU = skyboxShift();
+    for (y = vp.y0; y <= hz; y++) {
+      var ru = skyboxRow(SBU, y - hz - 1 - shU), rbU = y * FBW + vp.x0;
+      for (x = 0; x < vp.w; x++) { fb[rbU + x] = SBU.px[ru * SBU.w + SBCU[x]]; }
+    }
+  } else if (CAM_LIFTED) {                               // camera lifted up over a wall, looking down: just sky above
     for (y = vp.y0; y <= hz; y++) { var scL = D.sky[Math.min(D.sky.length - 1, y - vp.y0)], rbL = y * FBW + vp.x0; for (x = 0; x < vp.w; x++) { fb[rbL + x] = scL; } }
   } else {
   var BDL = this.backdrop;
@@ -9010,6 +9251,14 @@ Renderer.prototype.world = function (vp, cx, cy, ang, race, t) {
   var CTILE = CLOUDS, CPAL = this.theme.space ? NEBULA_PAL : CLOUD_PAL;
   var sinkK = CL ? (CAM_H + CL.sink) / CAM_H : 1;
   var landD = this.track.landDist;
+  // a skybox below the edge (the haunted pier, the colour road): the void is a picture as far away as the sky,
+  // so it only turns with the camera - no ground under it to work out, just a lookup per pixel
+  var SBX = this.theme.skyboxVoid ? this.skyboxFor(this.theme) : null, SBC = SBX ? skyboxCols(SBX, vp, ang) : null, SBS = SBX ? skyboxShift() : 0;
+  // the track's thickness over a skybox: a band hanging under each edge, as tall as the deck is thick at that
+  // distance, darkening as it goes down (per column: no looking down into the void needed)
+  var EDT = SBX && this.theme.edgeThick ? this.theme.edgeThick * vp.focal : 0, EDN = null;
+  var EDC = EDT ? this.edgeCols(this.theme) : null, EDT0 = null; var NOE = this.track.noEdge || null;
+  if (EDT) { if (!EDGE_N || EDGE_N.length < FBW) { EDGE_N = new Float32Array(FBW); EDGE_T = new Float32Array(FBW); } EDN = EDGE_N; EDN.fill(0); EDT0 = EDGE_T; }
   var WV = CL ? WAVES[this.theme.voidStyle] : null;
   var wA = WV ? (t * WV.sp * 60) | 0 : 0, wB = WV ? (t * WV.sp * 47) | 0 : 0;
   var wF = WV ? (t * WV.sp * 150) | 0 : 0, wS = WV ? (t * WV.sp * 3) | 0 : 0;
@@ -9078,11 +9327,23 @@ Renderer.prototype.world = function (vp, cx, cy, ang, race, t) {
     farW = Math.max(0, Math.min(2, (z2 - 90) / 220));          // 0 near .. 2 far, smoothly
     var mipV = useMip && CL && CL.rock ? Math.max(0, Math.min(3.99, Math.log2(z2 / vp.focal * 1.15))) : 0;   // (the chasm floor's smoothing: once a row)
     var bisN = VOID_LITE ? 1 : farW < 0.5 ? 5 : farW < 1.2 ? 3 : 2;
-    var lastV = false;
+    var lastV = false, edH = EDT ? Math.min(40, EDT / z) : 0, edRow = edH >= 1.5 ? 1e5 + edH : 0;   // (the deck side's height in pixels at this row's distance; far off, under a pixel and a half, none - it only smeared)
     for (x = 0; x < vp.w; x++) {
       var L = z * D.LAT[x];
       var ix = Math.floor(bx - s * L), iy = Math.floor(by + c * L), cc;
       var inMap = ix >= 0 && ix < MAP && iy >= 0 && iy < MAP;
+      if (SBX && (!inMap || kindA[iy * MAP + ix] === K_VOID)) {
+        if (EDN && EDN[x] >= 1 && r > 0) {                    // the deck's side under its edge (whole pixels only)
+          // flat colours, not copied from the boards above: copying smeared the planks' lines down the side and
+          // they swam as you drove. A light lip, the face, and the bottom third darker.
+          var fresh = EDN[x] >= 1e5;
+          if (fresh) { EDN[x] -= 1e5; EDT0[x] = EDN[x]; }
+          var fr = 1 - EDN[x] / EDT0[x];                       // how far down the side (0 top .. 1 bottom)
+          fb[base + x] = fresh ? EDC[0] : fr > 0.62 ? EDC[2] : EDC[1]; EDN[x] -= 1; continue;
+        }
+        fb[base + x] = SBX.px[skyboxRow(SBX, r - SBS) * SBX.w + SBC[x]]; continue;
+      }
+      if (EDN) { EDN[x] = NOE && NOE[iy * MAP + ix] ? 0 : edRow; }   // (the plank bridge: no side)                             // (land here: if the next row down is void, the side starts)
       var isV = CL && (inMap ? kindA[iy * MAP + ix] === K_VOID : SKYM);
       if (isV && (r & 1) && vPrev[x] && farW > (SKYM || VOID_LITE ? -1 : 1.2)) {         // (and far enough off, every other row too)
         cc = fb[base + x - FBW]; if (zo) { zo[base + x] = zo[base + x - FBW]; } opCur[x] = opPrev[x]; vCur[x] = 1;

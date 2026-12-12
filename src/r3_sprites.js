@@ -66,6 +66,58 @@ function voxTop(V) {                  // is each voxel's top face visible?
   return out;
 }
 var KART_TOP = voxTop(KART_VOXELS);
+// TRYING OUT (Blaze): a finer kart for the double-resolution frames (blocks a quarter of a pixel), built the way
+// the old 16-bit racers' rotating karts read: a big driver (about half the height), big round tyres with gold hubs,
+// a low wide kart, a chrome engine and pipes at the back, a gold front bumper, a steering wheel with white gloves on it
+var KART_HD_VOXELS = (function () {
+  var v = [], st = 0.25, x, y, z;
+  function put(x, y, z, c) { v.push([x, y, z, c]); }
+  function box(x0, x1, y0, y1, z0, z1, c) { for (x = x0; x <= x1 + 1e-6; x += st) { for (y = y0; y <= y1 + 1e-6; y += st) { for (z = z0; z <= z1 + 1e-6; z += st) { put(x, y, z, c); } } } }
+  function ball(cx, cy, cz, rx, ry, rz, fn) {
+    for (x = cx - rx; x <= cx + rx; x += st) { for (y = cy - ry; y <= cy + ry; y += st) { for (z = cz - rz; z <= cz + rz; z += st) {
+      var dx = (x - cx) / rx, dy = (y - cy) / ry, dz = (z - cz) / rz, d = dx * dx + dy * dy + dz * dz;
+      if (d <= 1 && d > 0.55) { var c = fn(x, y, z, dx, dy, dz); if (c) { put(x, y, z, c); } }   // (a shell: the inside never shows)
+    } } }
+  }
+  function wheel(cx, y0, y1, r, outer) {                 // a tyre round the y axis, a gold hub on the outside face
+    for (x = cx - r; x <= cx + r; x += st) { for (z = 0; z <= 2 * r; z += st) {
+      var dx = x - cx, dz = z - r, d = Math.hypot(dx, dz); if (d > r) { continue; }
+      for (y = y0; y <= y1 + 1e-6; y += st) {
+        var face = Math.abs(y - outer) < st * 0.6, edge = d > r - st * 1.6;
+        if (!edge && !face && Math.abs(y - (y0 + y1) / 2) > st) { continue; }
+        put(x, y, z, face && d < r * 0.45 ? "A" : face && d < r * 0.55 ? "F" : "K");
+      }
+    } }
+  }
+  for (var sd = -1; sd <= 1; sd += 2) {
+    wheel(-5.2, sd > 0 ? 4.6 : -7.2, sd > 0 ? 7.2 : -4.6, 2.5, sd * 7.2);    // rear: big
+    wheel(4.6, sd > 0 ? 4.0 : -6.0, sd > 0 ? 6.0 : -4.0, 1.9, sd * 6.0);     // front: smaller
+    box(-3.5, 2.5, sd > 0 ? 3.0 : -4.2, sd > 0 ? 4.2 : -3.0, 1.0, 2.4, "B");     // side pods
+    box(-8.2, -7.4, sd > 0 ? 1.6 : -2.4, sd > 0 ? 2.4 : -1.6, 2.6, 3.4, "T");    // exhaust pipes
+    box(-8.6, -8.2, sd > 0 ? 1.6 : -2.4, sd > 0 ? 2.4 : -1.6, 2.6, 3.4, "U");    //  (their dark ends)
+    box(-1.0, 1.8, sd > 0 ? 1.4 : -2.2, sd > 0 ? 2.2 : -1.4, 3.4, 4.2, "D");    // arms
+    box(1.6, 2.4, sd > 0 ? 0.9 : -1.7, sd > 0 ? 1.7 : -0.9, 3.6, 4.6, "X");     // gloves on the wheel
+  }
+  box(-6.5, 6.5, -3.2, 3.2, 0.6, 1.0, "D");      // floor pan
+  box(2.5, 7.2, -2.2, 2.2, 1.0, 2.2, "B");       // nose
+  box(5.5, 7.0, -1.6, 1.6, 2.2, 2.6, "B");       //  (its top)
+  box(7.4, 8.0, -3.8, 3.8, 0.6, 1.2, "A");       // gold front bumper
+  box(7.0, 7.3, -0.8, 0.8, 1.4, 2.2, "X");       // number plate
+  box(-7.6, -5.6, -2.8, 2.8, 1.0, 3.2, "G");     // the engine (grey metal; the pipes are the bright chrome)
+  box(-7.2, -6.0, -2.0, 2.0, 3.2, 3.8, "U");     //  (its top)
+  box(-4.4, -3.0, -2.2, 2.2, 1.2, 5.0, "U");     // seat back
+  box(2.0, 2.4, -1.4, 1.4, 4.0, 4.4, "K");       // steering wheel
+  box(-2.8, -0.6, -1.9, 1.9, 2.2, 5.6, "D");     // body (driving suit)
+  box(-1.0, 2.0, -1.5, 1.5, 1.2, 2.2, "D");      // legs
+  // the head: a big helmet in the kart's colour, a white stripe over the top, a dark visor with a glint
+  ball(-1.4, 0, 8.0, 2.9, 2.7, 2.6, function (x, y, z, dx, dy, dz) {
+    if (dx > 0.35 && dz > -0.35 && dz < 0.42) { return dx > 0.55 && dz > 0.12 && dy < -0.15 && dy > -0.45 ? "X" : "V"; }
+    if (Math.abs(dy) < 0.2 && dz > 0.3) { return "S"; }
+    return "B";
+  });
+  return v;
+})();
+var KART_HD_TOP = voxTop(KART_HD_VOXELS);
 // the motorbike: two big wheels, a tank, a fork, and a rider tucked over it
 var BIKE_VOXELS = (function () {
   var v = [], x, y, z;
@@ -321,7 +373,7 @@ function shrinkBuggy(v) { return v.map(function (p) { return [(p[0] - 5.2) * 0.6
 var BUGGY_RAW = buggyVoxels(0), BUGGY2_RAW = buggyVoxels(1);
 var BUGGY_VOX = shrinkBuggy(BUGGY_RAW), BUGGY2_VOX = shrinkBuggy(BUGGY2_RAW);
 var ROADSTER_VOX = roadsterVoxels(false), ROADSTER_UP_VOX = roadsterVoxels(true);
-var MODELS = { kart: { vox: KART_VOXELS, top: KART_TOP },
+var MODELS = { kart: { vox: KART_VOXELS, top: KART_TOP }, kartHD: { vox: KART_HD_VOXELS, top: KART_HD_TOP, step: 0.25 },
                roadster: { vox: ROADSTER_VOX, top: voxTop(ROADSTER_VOX) },
                roadsterUp: { vox: ROADSTER_UP_VOX, top: voxTop(ROADSTER_UP_VOX) },
                buggy: { frames: 128, res: 2, vox: BUGGY_VOX, top: voxTop(BUGGY_RAW) },
@@ -340,7 +392,7 @@ function kartFramesStep(color, count, model) {
   var bld = kartBuild[key];
   // complex models (the horse) get more angles so turning looks smooth
   var nf = (MODELS[model] && MODELS[model].frames) || KART_FRAMES, all = nf * KART_LEANS.length;
-  if (!bld) { bld = kartBuild[key] = { pal: kartPalette(color), frames: [] }; bld.frames.n = nf; }
+  if (!bld) { bld = kartBuild[key] = { pal: kartPalette(color), frames: [] }; bld.frames.n = nf; if (HD_KARTS[color.join(",")]) { bld.pal.HD = true; } }
   for (var c = 0; c < count && bld.frames.length < all; c++) {
     var fi = bld.frames.length;
     bld.frames.push(renderKartFrame(bld.pal, fi % nf, KART_LEANS[Math.floor(fi / nf)], model, nf));
@@ -379,7 +431,83 @@ function leanShift(p, lean) {
   if (c === "W" && p[2] >= 2.5 && p[0] <= -1) { return [lean * 1.1 * (p[2] - 2.5) / 2.5, 0]; }   // torso
   return [0, 0];
 }
+// TRYING OUT (Blaze only for now): karts drawn at double resolution - each block filled in solid at 8x, shrunk to 2x
+// by the colour most of each pixel shows (so tyres, bumpers and the helmet keep their shape all the way round),
+// the wheels cut round, and each part shaded like pixel art (lit top-left edge, shadowed bottom-right)
+var HD_KARTS = { "224,48,40": 1 };
+function renderKartFrameHD(pal, f, lean, model, nf) {
+  var R = 2, Q = 4, thr = 0.4, cp = Math.cos(0.38), sp = Math.sin(0.38), outline = pk([18, 18, 28]), i;
+  var M = MODELS.kartHD, VOX = M.vox, TOP = M.top;
+  var SW = (M.bw || KSPR_W) * R, SH = (M.bh || KSPR_H) * R, SGX = (M.bw ? M.bw >> 1 : KGX) * R, SGY = (M.gy || KGY) * R;
+  var BW = SW * Q, BH = SH * Q, nB = BW * BH, VQ = R * Q * (M.step || 0.5) * 2.2;   // (each block a touch bigger than its spacing: no gaps between them at any angle)
+  var key = new Int16Array(nB).fill(-1), lit = new Float32Array(nB), zb = new Float32Array(nB).fill(-1e9);
+  var keys = [], kidx = {};
+  var th = f / (nf || KART_FRAMES) * TAU, ct = Math.cos(th), st = Math.sin(th);
+  if (!M._wheels) { M._wheels = { keep: new Uint8Array(VOX.length).fill(1), isT: new Uint8Array(VOX.length) }; }   // (this model's wheels are built round)
+  if (!M._wheels) {                                       // the wheels: tyre blocks by corner, each one's side view cut to an ellipse
+    var G = {};
+    VOX.forEach(function (v, vi) { if (v[3] === "K" && v[2] < 3.6) { var gk = (v[0] > 0 ? "f" : "r") + (v[1] > 0 ? "l" : "r"); (G[gk] = G[gk] || []).push(vi); } });
+    var keep = new Uint8Array(VOX.length).fill(1), isT = new Uint8Array(VOX.length);
+    for (var gk2 in G) {
+      var I = G[gk2], x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      I.forEach(function (vi) { var v = VOX[vi]; x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]); z0 = Math.min(z0, v[2]); z1 = Math.max(z1, v[2]); });
+      var mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, rx = (x1 - x0) / 2 + 0.5, rz = (z1 - z0) / 2 + 0.5;
+      I.forEach(function (vi) { var v = VOX[vi], ex = (v[0] - mx) / rx, ez = (v[2] - mz) / rz; isT[vi] = 1; if (ex * ex + ez * ez > 1.08) { keep[vi] = 0; } });
+    }
+    M._wheels = { keep: keep, isT: isT };
+  }
+  for (i = 0; i < VOX.length; i++) {
+    if (!M._wheels.keep[i]) { continue; }
+    var p = VOX[i];
+    if (lean && p[2] > 3.2 && p[0] > -4.6) { var lw = lean * Math.min(1, (p[2] - 3.2) / 4.5); p = [p[0], p[1] + lw * 1.8, p[2] - Math.abs(lw) * 0.3, p[3]]; }   // (the driver leans into the turn; the kart stays put)
+    var depth = p[0] * ct - p[1] * st, sx = p[0] * st + p[1] * ct, sy = -p[2] * cp - depth * sp, near = -depth * cp + p[2] * sp;
+    var cx = (SGX + sx * R) * Q, cy = (SGY + sy * R) * Q, x0b = Math.round(cx - VQ / 2), y0b = Math.round(cy - VQ / 2);
+    var L = (TOP[i] ? 1.15 : 0.95) * (1 - Math.max(0, depth) * 0.02), tyre = M._wheels.isT[i];
+    var ki = kidx[p[3]]; if (ki === undefined) { ki = kidx[p[3]] = keys.length; keys.push(p[3]); }
+    for (var yy = y0b; yy < y0b + VQ; yy++) {
+      if (yy < 0 || yy >= BH) { continue; }
+      for (var xx = x0b; xx < x0b + VQ; xx++) {
+        if (xx < 0 || xx >= BW) { continue; }
+        if (tyre) { var ddx = xx + 0.5 - cx, ddy = yy + 0.5 - cy; if (ddx * ddx + ddy * ddy > VQ * VQ * 0.36) { continue; } }   // (tyres: round)
+        var j = yy * BW + xx; if (near >= zb[j]) { zb[j] = near; key[j] = ki; lit[j] = L; }
+      }
+    }
+  }
+  var n = SW * SH, px = new Uint32Array(n), a = new Uint8Array(n), ok = new Int16Array(n).fill(-1), lv0 = new Float32Array(n), zo = new Float32Array(n);
+  var cnt = new Int32Array(keys.length), lsum = new Float32Array(keys.length);
+  for (var Y = 1; Y < SH - 1; Y++) {
+    for (var X = 1; X < SW - 1; X++) {
+      cnt.fill(0); lsum.fill(0); var cov = 0;
+      for (var qy = 0; qy < Q; qy++) { for (var qx = 0; qx < Q; qx++) { var j2 = (Y * Q + qy) * BW + X * Q + qx; if (key[j2] >= 0) { cov++; cnt[key[j2]]++; lsum[key[j2]] += lit[j2]; } } }
+      if (cov < thr * Q * Q) { continue; }
+      var best = 0; for (var k = 1; k < keys.length; k++) { if (cnt[k] > cnt[best]) { best = k; } }
+      var q0 = Y * SW + X; ok[q0] = best; lv0[q0] = lsum[best] / cnt[best]; a[q0] = 1;
+      var zsum = 0, zn = 0; for (var qy2 = 0; qy2 < Q; qy2++) { for (var qx2 = 0; qx2 < Q; qx2++) { var j3 = (Y * Q + qy2) * BW + X * Q + qx2; if (key[j3] === best) { zsum += zb[j3]; zn++; } } } zo[q0] = zsum / zn;
+    }
+  }
+  for (var Y3 = 1; Y3 < SH - 1; Y3++) {
+    for (var X3 = 1; X3 < SW - 1; X3++) {
+      var q3 = Y3 * SW + X3, kk = ok[q3]; if (kk < 0) { continue; }
+      var dr = ok[q3 + 1] !== kk || ok[q3 + SW] !== kk, ul = ok[q3 - 1] !== kk || ok[q3 - SW] !== kk, dr2 = ok[q3 + SW + 1] !== kk;
+      var m = dr && !ul ? 0.74 : ul && !dr ? 1.14 : dr2 ? 0.88 : 1;
+      if (keys[kk] === "K") { m = dr ? 0.85 : 1; }
+      // a dark line where one part sits in front of another (the farther one gets the line): parts stay apart at every angle
+      var nbz = [q3 - 1, q3 + 1, q3 - SW, q3 + SW], ln = false;
+      for (var nb2 = 0; nb2 < 4 && !ln; nb2++) { var o2 = nbz[nb2]; if (ok[o2] >= 0 && ok[o2] !== kk && zo[o2] - zo[q3] > 1.1) { ln = true; } }
+      px[q3] = ln ? pk(shade(pal[keys[kk]], 0.38)) : pk(shade(pal[keys[kk]], lv0[q3] * m));
+    }
+  }
+  var a2 = a.slice();
+  for (var y = 0; y < SH; y++) {
+    for (var x = 0; x < SW; x++) {
+      var k2 = y * SW + x; if (a[k2]) { continue; }
+      if ((x > 0 && a[k2 - 1]) || (x < SW - 1 && a[k2 + 1]) || (y > 0 && a[k2 - SW]) || (y < SH - 1 && a[k2 + SW])) { px[k2] = outline; a2[k2] = 1; }
+    }
+  }
+  return { w: SW, h: SH, px: px, a: a2, s: R, tread: null, pal: pal };
+}
 function renderKartFrame(pal, f, lean, model, nf, rot) {
+  if (!rot && (!model || model === "kart") && pal && pal.HD) { return renderKartFrameHD(pal, f, lean, model, nf); }
   var cp = Math.cos(0.38), sp = Math.sin(0.38), outline = pk([18, 18, 28]), i;
   var M = MODELS[model] || MODELS.kart, VOX = M.vox, TOP = M.top;
   // res: pixels per sprite pixel. 2 = an "upscaled" model drawn at double detail

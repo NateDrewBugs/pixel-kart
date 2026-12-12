@@ -49,6 +49,9 @@ The live site is GitHub Pages from this repo: natedrewbugs.github.io/pixel-kart 
 - Hops count as airborne for edge falls (`hopping` in `p4_kart.js`). A hop carries about 28 to 30 units.
 - `VOID_LITE` (lower-detail void in the air) is switched off. `Game.warmJumps` draws the jump views during loading so the first jump doesn't hitch.
 - Trick text drops below a LAP / FINAL LAP / NEW RECORD banner.
+- Phantom Pier and Color Road: `flatVoid` + `skyboxVoid` (a flat GBA-style picture under the edge that slides when you turn and drops when you jump; Color Road also `skyboxSky`, no horizon). `edgeThick`/`edgeCols`: a cheap screen-space side band under track edges (none on the plank bridge: `track.noEdge`).
+- Sharp tracks: `matchRailWalls` makes walls = drawn rails. Kart wall body is the drawn size (RX 4.6, RY 3.4 × class size). `check_walls.py` finds invisible walls and drive-through rails.
+- TRYING OUT: Blaze only (`HD_KARTS`) uses `KART_HD_VOXELS` drawn by `renderKartFrameHD` at double resolution (big driver, round tyres, gold hubs, inner lines, pixel shading). Trick flips and tyre roll still use the old frames for it. Next step if approved: every racer, bike and horse.
 
 ## Ideas parked (not to build unless asked)
 Barnyard Run is in the user's "back pocket": keep it, never remove it. Later tracks: Dino Circuit, Downtown Traffic, Hound Keep, Dust Quarry. Clean up Runway Rush (remove fire, split and jump). Temple Garden jump frame drops. Missions using the new hazards. Phantom Pier: ladder, coins, flickering bridge.

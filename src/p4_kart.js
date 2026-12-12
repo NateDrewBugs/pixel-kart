@@ -398,7 +398,8 @@ Kart.prototype.update = function (dt, c, race) {
   //  - your tail swinging into it on a drift: the drift's over (with a bump)
   //  No knockback: the wall just stops you going through it.
   if (this.z < 10 && this.fall <= 0 && !(this.jet > 0)) {
-    var sz = this.cls.size, RX = 7 * sz, RY = 4.6 * sz, chh = Math.cos(this.heading), shh = Math.sin(this.heading);
+    var sz = this.cls.size, RX = 4.6 * sz, RY = 3.4 * sz,   // (the size of the kart as drawn: a bigger body stopped you short of the rail you could see)
+        chh = Math.cos(this.heading), shh = Math.sin(this.heading);
     var front = 0, rear = 0, side = 0, wk;
     for (wk = 0; wk < 10; wk++) {
       var wa = wk * TAU / 10, lx = Math.cos(wa) * RX, ly = Math.sin(wa) * RY;
@@ -1188,7 +1189,7 @@ function aiBattle(k, race, dt) {
 // is the kart's body (an oval round it, a bit longer than wide; grow = extra
 // margin) clear of walls if it stood at (px, py)?
 Kart.prototype.bodyFree = function (tr, px, py, grow) {
-  var sz = this.cls.size, RX = 7 * sz + grow, RY = 4.6 * sz + grow, c = Math.cos(this.heading), s = Math.sin(this.heading);
+  var sz = this.cls.size, RX = 4.6 * sz + grow, RY = 3.4 * sz + grow, c = Math.cos(this.heading), s = Math.sin(this.heading);   // (same body as the wall hits: the kart as drawn)
   for (var q = 0; q < 10; q++) {
     var a = q * TAU / 10, lx = Math.cos(a) * RX, ly = Math.sin(a) * RY;
     if (tr.surface(px + c * lx - s * ly, py + s * lx + c * ly) === K_WALL) { return false; }

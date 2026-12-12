@@ -1234,7 +1234,7 @@ Track.prototype.build = function () {
     this.landDist = CLIFF_LOOK[th.voidStyle] && !th.flatVoid ? landDistance(this.kind) : null;
     // boardwalks stand on stilts: a post each side every few metres
     this.stilts = null;
-    if (th.planks || th.plankRanges) {
+    if ((th.planks || th.plankRanges) && !th.flatVoid) {   // (a flat void: no posts, nothing is drawn under the deck)
       this.stilts = new Uint8Array(MAP * MAP);
       for (i = 0; i < N; i += 4) {
         if (this.gaps && inRanges(i / N, this.gaps)) { continue; }
@@ -1290,6 +1290,7 @@ Track.prototype.build = function () {
     }
     if (th.decks) { this.railSegs = this.railSegs.concat(this.deckRails()); }   // (the wide decks' own rails)
     if (th.sharp) { this.railSegs = joinRailEnds(this.railSegs, 7); }       // (where two rails nearly meet - a deck's rail and the road's - close the little gap)
+    if (th.sharp) { this.matchRailWalls(); }                                 // (what you bump into = the rail you can see)
     this.boundSegs = [];
     if (this.boundB) {                        // the boundary fence: along the grid edges (8-unit pieces, sorted one by one)
       var GF = this.gridFence(), selfS = this;
@@ -1885,6 +1886,47 @@ Track.prototype.paintDecks = function () {
 // outside they jump apart and the rail cuts a straight line across the edge. So: each unbroken run of rail as one
 // line of points, the outside of a corner filled in as a round arc (the painted edge is round there too), and any
 // bit where the line crosses itself cut out (the inside of a corner: the two straight bits just meet).
+// sharp-cornered tracks: the rails drawn and the walls the karts hit are worked out separately, and at the corners,
+// the bridge and the gap ends they disagreed - a wall with no rail (an invisible wall) or a rail you drove through.
+// Make them agree: rails with no wall under them go, then any wall with no rail beside it goes.
+Track.prototype.matchRailWalls = function () {
+  var K = this.kind, T = this.tex, th = this.theme, self = this, i;
+  var wallNear = function (x, y, r) {
+    for (var oy = -r; oy <= r; oy++) { for (var ox = -r; ox <= r; ox++) {
+      var qx = Math.round(x) + ox, qy = Math.round(y) + oy;
+      if (qx >= 0 && qy >= 0 && qx < MAP && qy < MAP && K[qy * MAP + qx] === K_WALL) { return true; }
+    } }
+    return false;
+  };
+  this.railSegs = this.railSegs.filter(function (g) { return wallNear((g[0] + g[2]) / 2, (g[1] + g[3]) / 2, 3); });
+  var ky = function (x, y) { return Math.round(x * 20) + "," + Math.round(y * 20); }, ends = {};
+  this.railSegs.forEach(function (g) { ends[ky(g[0], g[1])] = (ends[ky(g[0], g[1])] || 0) + 1; ends[ky(g[2], g[3])] = (ends[ky(g[2], g[3])] || 0) + 1; });
+  this.railSegs = this.railSegs.filter(function (g) { return ends[ky(g[0], g[1])] > 1 || ends[ky(g[2], g[3])] > 1; });   // (no lone stubs left over)
+  // which wall cells really sit by a rail: within the band's width of one, and never past where a rail stops
+  // (rounding off the rail's ends left a few units of wall standing past them - you hit it before the rail)
+  var segs = this.railSegs, loose = {}, B = 8, nb = Math.ceil(MAP / B), bucket = [];
+  segs.forEach(function (g) { var a0 = ky(g[0], g[1]), a1 = ky(g[2], g[3]); loose[a0] = (loose[a0] || 0) + 1; loose[a1] = (loose[a1] || 0) + 1; });
+  segs.forEach(function (g, si) {
+    var x0 = Math.max(0, Math.floor((Math.min(g[0], g[2]) - 5) / B)), x1 = Math.min(nb - 1, Math.floor((Math.max(g[0], g[2]) + 5) / B));
+    var y0 = Math.max(0, Math.floor((Math.min(g[1], g[3]) - 5) / B)), y1 = Math.min(nb - 1, Math.floor((Math.max(g[1], g[3]) + 5) / B));
+    for (var by = y0; by <= y1; by++) { for (var bx = x0; bx <= x1; bx++) { (bucket[by * nb + bx] = bucket[by * nb + bx] || []).push(si); } }
+  });
+  var near = new Uint8Array(MAP * MAP);
+  for (i = 0; i < MAP * MAP; i++) {
+    if (K[i] !== K_WALL) { continue; }
+    var cx = i % MAP + 0.5, cy = ((i / MAP) | 0) + 0.5, L = bucket[((cy / B) | 0) * nb + ((cx / B) | 0)] || [];
+    for (var q = 0; q < L.length; q++) {
+      var g = segs[L[q]], dx = g[2] - g[0], dy = g[3] - g[1], l2 = dx * dx + dy * dy || 1, t = ((cx - g[0]) * dx + (cy - g[1]) * dy) / l2;
+      if (t < 0 && loose[ky(g[0], g[1])] < 2) { continue; }            // past a rail's loose end: no wall there
+      if (t > 1 && loose[ky(g[2], g[3])] < 2) { continue; }
+      t = Math.max(0, Math.min(1, t));
+      if (Math.hypot(cx - g[0] - dx * t, cy - g[1] - dy * t) < 3.6) { near[i] = 1; break; }
+    }
+  }
+  for (i = 0; i < MAP * MAP; i++) {
+    if (K[i] === K_WALL && !near[i]) { K[i] = K_VOID; T[i] = pk(voidColor(th.voidStyle, i % MAP, (i / MAP) | 0, 99)); }
+  }
+};
 // two rails that stop just short of each other (a corner where one ends and the next begins): join them up
 function joinRailEnds(segs, maxD) {
   var key = function (x, y) { return Math.round(x * 20) + "," + Math.round(y * 20); };
@@ -2021,11 +2063,26 @@ Track.prototype.paintGrates = function () {
         if (kd === K_ROAD && this.dist[idx] < ROAD_R) { continue; }
         var along2 = (x - A0[0]) * ux + (y - A0[1]) * uy, bar = (((along2 % 2.4) + 2.4) % 2.4) < 1.2;
         this.kind[idx] = K_ROAD; this.terr[idx] = 0;
-        if (C.wood) {                                            // weathered boards laid across, two dark beams along under them
-          var bd2 = (((along2 % 4.2) + 4.2) % 4.2), beam = Math.abs(Math.abs(sd2) - C.w * 0.55) < 0.8 && false;
-          var acb = (x + 0.5 - A0[0]) * -uy + (y + 0.5 - A0[1]) * ux;
-          this.tex[idx] = pk(Math.abs(Math.abs(acb) - C.w * 0.6) < 0.9 ? [54, 46, 40] : bd2 < 0.9 ? [40, 36, 32] : ((Math.floor(along2 / 4.2) * 7) % 3 ? [196, 186, 160] : [178, 168, 142]));
-          if (bd2 < 0.9 && ghash(Math.floor(along2 / 4.2), 3) < 0.3) { this.kind[idx] = K_ROAD; }
+        if (C.wood) {
+          // a rickety plank bridge: separate boards laid across with dark gaps between (you see down through them),
+          // each board its own length so the ends are ragged, two thin dark beams along underneath showing in the gaps
+          // and past the board ends. No edge, no rail. (The gaps are only a look: you can't fall through them.)
+          if (!this.noEdge) { this.noEdge = new Uint8Array(MAP * MAP); }
+          this.noEdge[idx] = 1;
+          var acb = (x + 0.5 - A0[0]) * -uy + (y + 0.5 - A0[1]) * ux, pn = Math.floor(along2 / 4.2), pf = along2 - pn * 4.2;
+          var endL = C.w * (0.8 + 0.2 * ghash(pn, 11)), endR = C.w * (0.8 + 0.2 * ghash(pn, 23)), onPlank = acb < 0 ? -acb < endL : acb < endR;
+          var beamB = Math.abs(Math.abs(acb) - C.w * 0.6) < 0.8;
+          if (onPlank && pf >= 1.0) {                                 // a board: its own weathered shade, one grain line along it
+            var sh = 0.82 + ghash(pn, 5) * 0.3, gr = Math.abs(pf - (1.9 + ghash(pn, 7) * 1.4)) < 0.45;
+            var bc = [150 * sh, 138 * sh, 112 * sh];
+            this.tex[idx] = pk(gr ? [bc[0] * 0.8, bc[1] * 0.8, bc[2] * 0.8] : bc);
+          } else if (beamB) {
+            this.tex[idx] = pk([46, 38, 32]);                          // a beam underneath
+          } else if (onPlank) {
+            this.tex[idx] = pk([10, 8, 14]);                           // the gap between two boards
+          } else {
+            this.kind[idx] = K_VOID; this.tex[idx] = pk(voidColor(this.theme.voidStyle, x, y, 99)); this.noEdge[idx] = 0;   // past a board's end: nothing there
+          }
         } else {
           this.tex[idx] = pk(sd2 > C.w - 1.3 ? [120, 124, 134] : bar ? [176, 180, 190] : [92, 96, 108]);
         }

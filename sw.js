@@ -1,6 +1,6 @@
 // Pixel Kart GP - offline cache. Bump VERSION when you update the game
 // so phones download the new files.
-var VERSION = "pixel-kart-v435";
+var VERSION = "pixel-kart-v449";
 var MUSIC = "pixel-kart-music";          // each track's song, kept across updates
 var FILES = ["./", "index.html", "play.html", "sfx.js", "manifest.json",
              "icon-192.png", "icon-512.png", "apple-touch-icon.png",

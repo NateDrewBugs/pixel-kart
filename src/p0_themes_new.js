@@ -627,7 +627,7 @@ THEMES.push(
               ["penguins", 0.66, 5.4, 3], ["penguins", 0.8, 6.4, 4]],
     groundA: [232, 240, 252], groundB: [212, 224, 244], road: [96, 104, 130], edge: [240, 248, 255], kerbA: [60, 120, 230], kerbB: [240, 248, 255],
     skyTop: [100, 150, 220], skyLow: [220, 234, 252], far: [160, 176, 214], cap: [250, 252, 255], near: [130, 160, 200] },
-  { name: "COLOR ROAD", scenery: "starbit", map: 1320, voidAll: true, voidStyle: "sky", space: true, stars: true, rainbow: true, racingKerbs: false,
+  { name: "COLOR ROAD", scenery: "starbit", map: 1320, voidAll: true, voidStyle: "space", flatVoid: true, skyboxVoid: "space", skyboxSky: true, edgeThick: 3, edgeCols: [[236, 232, 255], [118, 70, 188], [70, 36, 122]], space: true, stars: true, rainbow: true, racingKerbs: false,
     pts: [[154,105],[268,115],[318,186],[333,262],[373,322],[497,337],[561,262],[559,169],[629,111],[696,106],[834,114],[934,105],[992,186],[1003,274],[1060,311],[1152,331],[1206,394],[1203,486],[1214,608],[1213,719],[1132,763],[1029,781],[1002,839],[998,923],[947,1001],[799,995],[719,976],[622,981],[538,1044],[565,1146],[496,1207],[415,1197],[326,1154],[335,1033],[286,989],[151,991],[110,898],[125,837],[162,763],[271,768],[329,695],[342,612],[251,536],[183,545],[120,482],[120,400],[105,259],[116,175]],
     ramps: [0.183, 0.36, 0.944], gaps: [[0.186, 0.195], [0.363, 0.372], [0.947, 0.956]],
     pads: [[0.3, 0], [0.55, 0], [0.86, 0]],
@@ -1015,7 +1015,7 @@ THEMES.push({ name: "FROST FIELDS", scenery: "snowpine", map: 1320, terrain: "sn
 // jump pads (speed strips first); a wide platform with a hole down the middle; bites out of the edge, each with a
 // pad to hop it; a narrow neck; low ramp bars to hop; and a narrow board bridge that skips the U-turn.
 var TIMBER_IDX = THEMES.length;
-THEMES.push({ name: "PHANTOM PIER", scenery: "ghost", map: 1320, voidAll: true, voidStyle: "haunt", planks: true, plankAlong: true, rails: true, sharp: true, stars: true,
+THEMES.push({ name: "PHANTOM PIER", scenery: "ghost", map: 1320, voidAll: true, voidStyle: "haunt", flatVoid: true, skyboxVoid: "haunt", edgeThick: 5, planks: true, plankAlong: true, rails: true, sharp: true, stars: true,
   // laid out from the reference map's run of sections and turns (my proportions, an extra jog on the right-hand run)
   pts: [[101, 419], [101, 157], [157, 100], [1037, 100], [1062, 132], [1062, 200], [981, 281], [981, 647], [1071, 736], [1161, 736], [1211, 786], [1211, 864], [1180, 895], [1180, 969], [1211, 1000], [1186, 1062], [1138, 1062], [616, 541], [591, 516], [591, 442], [560, 414], [448, 414], [420, 442], [417, 727], [498, 808], [507, 950], [442, 1025], [386, 1081], [169, 1081], [101, 1012]],
   // the top: floating sections - speed strips, then the section just ends on a flat jump pad; a gap; land, again
@@ -1031,7 +1031,7 @@ THEMES.push({ name: "PHANTOM PIER", scenery: "ghost", map: 1320, voidAll: true, 
   // the low beige ledge: only where the reference has it
   railOn: [[0.001, 0.0107, -1], [0.0316, 0.0892, -1], [0.1116, 0.1466, -1], [0.1687, 0.309, -1], [0.3265, 0.6967, -1], [0.707, 0.9036, -1], [0.9152, 0.923, -1], [0.9552, 0.9795, -1], [0.9981, 0.999, -1], [0.0097, 0.0892, 1], [0.1116, 0.1466, 1], [0.1687, 0.309, 1], [0.3265, 0.425, 1], [0.4876, 0.5612, 1], [0.5831, 0.8997, 1], [0.9279, 0.9493, 1], [0.9649, 0.9698, 1], [0.9815, 0.9903, 1]],
   // the narrow board bridge: straight on from the long diagonal, across the bottom of the U-turn
-  cuts: [{ pts: [[616, 541], [417, 541]], w: 8, grate: true, wood: true }],
+  cuts: [{ pts: [[616, 541], [417, 541]], w: 10.5, grate: true, wood: true }],
   pads: [[0.1312, -14.3], [0.1882, 19.1]],
   boxes: [0.1285, 0.3428, 0.4819, 0.6943],
   plankCol: [92, 96, 66], railCol: [[214, 198, 150], [186, 170, 126], [230, 216, 172], [244, 234, 200]], railPost: [170, 150, 110],

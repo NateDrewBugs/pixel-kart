@@ -110,6 +110,55 @@ Renderer.prototype.viewData = function (vp) {   // per-view lookup tables
 };
 var CAM_LIFTED = false;                  // (set while drawing a view whose camera is lifted over a wall)
 var VOID_LITE = false;
+var SKYBOX_COL = null, EDGE_N = null, EDGE_T = null;
+// the skybox is a flat picture, the GBA way: turning slides it sideways (every column the same speed, at the
+// same rate as the mountains on other tracks - no bending), and going up in a jump slides it down a little
+function skyboxCols(SB, vp, ang) {
+  if (!SKYBOX_COL || SKYBOX_COL.length < FBW) { SKYBOX_COL = new Int32Array(FBW); }
+  var k = SB.w / (2 * Math.PI * vp.focal), o = ang * vp.focal - vp.w / 2;
+  for (var x = 0; x < vp.w; x++) { SKYBOX_COL[x] = ((Math.floor((o + x) * k) % SB.w) + SB.w) % SB.w; }
+  return SKYBOX_COL;
+}
+function skyboxShift() { return Math.max(0, Math.min(24, Math.round((CAM_H - 18) * 0.5))); }
+// rows of the picture, counted down from the horizon (0 = just under it; -1 = just above it)
+function skyboxRow(SB, v) { return v >= 0 ? Math.min(v, SB.h - 1) : SB.pxUp ? SB.h + Math.min(-v - 1, SB.h - 1) : 0; }
+// the picture under the edge, all the way round (built once per track): [style] haunt = black with a few dim
+// stars and a faint mist near the horizon; space = the galaxy (stars and purple / blue gas clouds)
+Renderer.prototype.edgeCols = function (th) {           // the deck side's colours: [lip, face, lower face]
+  if (!this._edc) { var E = th.edgeCols || [[150, 128, 96], [92, 74, 54], [56, 44, 32]]; this._edc = [pk(E[0]), pk(E[1]), pk(E[2])]; }
+  return this._edc;
+};
+Renderer.prototype.skyboxFor = function (th) {
+  if (this._sbx && this._sbx.name === th.name) { return this._sbx; }
+  var W = 1024, H = 200, px = new Int32Array(W * H * (th.skyboxSky ? 2 : 1)), low = th.skyLow || [20, 16, 30], x, y;
+  var wrapN = function (xx, yy, sc) { var t = xx / W; return gn(xx + W, yy, sc) * (1 - t) + gn(xx, yy, sc) * t; };   // (noise that joins up all the way round)
+  for (var yy = 0; yy < H * (th.skyboxSky ? 2 : 1); yy++) {
+    y = !th.skyboxSky ? yy : yy < H ? 500 + yy : 499 - (yy - H);   // (all the way round: one picture running on up past the horizon, so the halves meet)
+    var haze = th.skyboxSky ? 0 : Math.max(0, 1 - y / 14);                    // into the horizon's colour just under the edge of the world
+    for (x = 0; x < W; x++) {
+      var col, h = ghash(x, y), dq = BAYER4[(y & 3) * 4 + (x & 3)] / 16;
+      if (th.skyboxVoid === "space") {
+        if (h < 0.004) { col = [255, 255, 255]; } else if (h < 0.008) { col = [190, 210, 255]; } else if (h < 0.010) { col = [255, 210, 160]; }
+        else {
+          var nb = wrapN(x, y * 2, 70) + (dq - 0.5) * 0.08, band = Math.sin(x / W * Math.PI * 4 + 1.3) * 0.08;   // gas clouds, a little brighter in two broad streaks
+          nb += band;
+          col = nb > 0.68 ? [96, 40, 132] : nb > 0.62 ? [70, 24, 96] : nb > 0.56 ? [44, 14, 70] : nb < 0.34 ? [12, 30, 74] : nb < 0.39 ? [10, 18, 48] : [8, 4, 22];
+        }
+      } else {                                             // the black pit under the pier
+        col = h < 0.0025 ? [70, 62, 92] : h < 0.004 ? [44, 40, 60] : [8, 6, 12];
+        var mist = wrapN(x, y * 3, 90);
+        if (y < 40 && mist + (dq - 0.5) * 0.1 > 0.62 - (40 - y) / 200) { col = [18, 14, 26]; }
+      }
+      if (haze > 0) {                                      // into the horizon colour in three flat steps (no dither: it crawled)
+        var hs = haze > 0.66 ? 0.75 : haze > 0.33 ? 0.5 : 0.25;
+        col = [col[0] + (low[0] - col[0]) * hs, col[1] + (low[1] - col[1]) * hs, col[2] + (low[2] - col[2]) * hs];
+      }
+      px[yy * W + x] = pk(col);
+    }
+  }
+  this._sbx = { name: th.name, w: W, h: H, px: px, pxUp: !!th.skyboxSky };
+  return this._sbx;
+};
 var DBG_FULL_VOID = false;                // (testing: never use the lite void)
 Renderer.prototype.world = function (vp, cx, cy, ang, race, t) {
   this.race = race; this.zapQ = null;
@@ -121,7 +170,13 @@ Renderer.prototype.world = function (vp, cx, cy, ang, race, t) {
   // sky and parallax mountains (scaled to the view)
   var Pf = this.far.length, Pn = this.nearP.length, fs = vp.focal / 120;
   var shF = (ang * 120) | 0, shN = (ang * 120 * 1.3) | 0, hz = vp.horizon;
-  if (CAM_LIFTED) {                               // camera lifted up over a wall, looking down: just sky above
+  if (this.theme.skyboxSky) {                     // all space, no horizon: the skybox goes on up above too
+    var SBU = this.skyboxFor(this.theme), SBCU = skyboxCols(SBU, vp, ang), shU = skyboxShift();
+    for (y = vp.y0; y <= hz; y++) {
+      var ru = skyboxRow(SBU, y - hz - 1 - shU), rbU = y * FBW + vp.x0;
+      for (x = 0; x < vp.w; x++) { fb[rbU + x] = SBU.px[ru * SBU.w + SBCU[x]]; }
+    }
+  } else if (CAM_LIFTED) {                               // camera lifted up over a wall, looking down: just sky above
     for (y = vp.y0; y <= hz; y++) { var scL = D.sky[Math.min(D.sky.length - 1, y - vp.y0)], rbL = y * FBW + vp.x0; for (x = 0; x < vp.w; x++) { fb[rbL + x] = scL; } }
   } else {
   var BDL = this.backdrop;
@@ -182,6 +237,14 @@ Renderer.prototype.world = function (vp, cx, cy, ang, race, t) {
   var CTILE = CLOUDS, CPAL = this.theme.space ? NEBULA_PAL : CLOUD_PAL;
   var sinkK = CL ? (CAM_H + CL.sink) / CAM_H : 1;
   var landD = this.track.landDist;
+  // a skybox below the edge (the haunted pier, the colour road): the void is a picture as far away as the sky,
+  // so it only turns with the camera - no ground under it to work out, just a lookup per pixel
+  var SBX = this.theme.skyboxVoid ? this.skyboxFor(this.theme) : null, SBC = SBX ? skyboxCols(SBX, vp, ang) : null, SBS = SBX ? skyboxShift() : 0;
+  // the track's thickness over a skybox: a band hanging under each edge, as tall as the deck is thick at that
+  // distance, darkening as it goes down (per column: no looking down into the void needed)
+  var EDT = SBX && this.theme.edgeThick ? this.theme.edgeThick * vp.focal : 0, EDN = null;
+  var EDC = EDT ? this.edgeCols(this.theme) : null, EDT0 = null; var NOE = this.track.noEdge || null;
+  if (EDT) { if (!EDGE_N || EDGE_N.length < FBW) { EDGE_N = new Float32Array(FBW); EDGE_T = new Float32Array(FBW); } EDN = EDGE_N; EDN.fill(0); EDT0 = EDGE_T; }
   var WV = CL ? WAVES[this.theme.voidStyle] : null;
   var wA = WV ? (t * WV.sp * 60) | 0 : 0, wB = WV ? (t * WV.sp * 47) | 0 : 0;
   var wF = WV ? (t * WV.sp * 150) | 0 : 0, wS = WV ? (t * WV.sp * 3) | 0 : 0;
@@ -250,11 +313,23 @@ Renderer.prototype.world = function (vp, cx, cy, ang, race, t) {
     farW = Math.max(0, Math.min(2, (z2 - 90) / 220));          // 0 near .. 2 far, smoothly
     var mipV = useMip && CL && CL.rock ? Math.max(0, Math.min(3.99, Math.log2(z2 / vp.focal * 1.15))) : 0;   // (the chasm floor's smoothing: once a row)
     var bisN = VOID_LITE ? 1 : farW < 0.5 ? 5 : farW < 1.2 ? 3 : 2;
-    var lastV = false;
+    var lastV = false, edH = EDT ? Math.min(40, EDT / z) : 0, edRow = edH >= 1.5 ? 1e5 + edH : 0;   // (the deck side's height in pixels at this row's distance; far off, under a pixel and a half, none - it only smeared)
     for (x = 0; x < vp.w; x++) {
       var L = z * D.LAT[x];
       var ix = Math.floor(bx - s * L), iy = Math.floor(by + c * L), cc;
       var inMap = ix >= 0 && ix < MAP && iy >= 0 && iy < MAP;
+      if (SBX && (!inMap || kindA[iy * MAP + ix] === K_VOID)) {
+        if (EDN && EDN[x] >= 1 && r > 0) {                    // the deck's side under its edge (whole pixels only)
+          // flat colours, not copied from the boards above: copying smeared the planks' lines down the side and
+          // they swam as you drove. A light lip, the face, and the bottom third darker.
+          var fresh = EDN[x] >= 1e5;
+          if (fresh) { EDN[x] -= 1e5; EDT0[x] = EDN[x]; }
+          var fr = 1 - EDN[x] / EDT0[x];                       // how far down the side (0 top .. 1 bottom)
+          fb[base + x] = fresh ? EDC[0] : fr > 0.62 ? EDC[2] : EDC[1]; EDN[x] -= 1; continue;
+        }
+        fb[base + x] = SBX.px[skyboxRow(SBX, r - SBS) * SBX.w + SBC[x]]; continue;
+      }
+      if (EDN) { EDN[x] = NOE && NOE[iy * MAP + ix] ? 0 : edRow; }   // (the plank bridge: no side)                             // (land here: if the next row down is void, the side starts)
       var isV = CL && (inMap ? kindA[iy * MAP + ix] === K_VOID : SKYM);
       if (isV && (r & 1) && vPrev[x] && farW > (SKYM || VOID_LITE ? -1 : 1.2)) {         // (and far enough off, every other row too)
         cc = fb[base + x - FBW]; if (zo) { zo[base + x] = zo[base + x - FBW]; } opCur[x] = opPrev[x]; vCur[x] = 1;
