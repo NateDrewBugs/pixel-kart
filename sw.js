@@ -23,6 +23,7 @@ self.addEventListener("activate", function (e) {
 // Network first (so updates arrive), falling back to the cache offline.
 self.addEventListener("fetch", function (e) {
   if (e.request.method !== "GET") { return; }
+  if (/\/beta(\/|$)/.test(new URL(e.request.url).pathname)) { return; }   // the beta test page: never cached, never swapped for the live game
   if (e.request.url.indexOf("/music/") >= 0) {   // songs: from the cache once downloaded
     e.respondWith(caches.open(MUSIC).then(function (c) {
       return c.match(e.request).then(function (m) {
